@@ -81,15 +81,23 @@ const applyForJob = async (req, res) => {
 
 
 
+        if (!candidateResume ||
+            typeof candidateResume.resumeText !== "string" ||
+            !candidateResume.resumeText.trim()) {
+            return res.status(400).json({
+                success: false,
+                code: "RESUME_REQUIRED",
+                message: "Please upload and process your resume before applying for a job."
+            });
+        }
+
         const application = await Application.create({
             candidate: req.user._id,
             job: jobId,
             candidateProfile: candidateProfile
                 ? candidateProfile._id
                 : null,
-            resume: candidateResume
-                ? candidateResume._id
-                : null,
+            resume: candidateResume._id,
             status: "Applied"
         });
 

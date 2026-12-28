@@ -693,9 +693,11 @@ function AppContent() {
         setResumeId(resumes[0]._id);
         setResume(resumes[0]);
       }
+      return resumes;
     } catch (error) {
       console.error("Resume list error:", error);
       setCandidateResumesError(error.message || "Failed to load resumes.");
+      return null;
     } finally {
       setCandidateResumesLoading(false);
     }
@@ -1166,6 +1168,33 @@ useEffect(() => {
   // ---------------------------------------------
   // Sends the selected job ID to the backend.
 
+  const handleCandidateApplyClick = async (job) => {
+    setMessage("");
+    setError("");
+    setApplicationNotice(null);
+
+    const resumes = await loadCandidateResumes();
+
+    if (!Array.isArray(resumes)) {
+      setApplicationNotice({
+        type: "info",
+        message: "Unable to verify your resume. Please try again."
+      });
+      return;
+    }
+
+    if (!resumes.some((item) => item.status === "processed")) {
+      setApplicationNotice({
+        type: "info",
+        message: "Please upload and process your resume before applying for a job."
+      });
+      setActiveSection("Resume");
+      return;
+    }
+
+    setApplicationConfirmJob(job);
+  };
+
   const handleApplyForJob = async (jobId) => {
     const token = localStorage.getItem("talentlens_token");
 
@@ -1198,6 +1227,15 @@ useEffect(() => {
       );
 
       const result = await response.json();
+
+      if (!response.ok && result.code === "RESUME_REQUIRED") {
+        setApplicationNotice({
+          type: "info",
+          message: result.message || "Please upload and process your resume before applying for a job."
+        });
+        setActiveSection("Resume");
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(
@@ -2533,11 +2571,8 @@ useEffect(() => {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setMessage("");
-                        setError("");
-                        setApplicationConfirmJob(job);
-                      }}
+                      onClick={() => handleCandidateApplyClick(job)}
+                      disabled={candidateResumesLoading}
                       style={{
                         width: "100%",
                         border: "none",
@@ -2549,7 +2584,7 @@ useEffect(() => {
                         cursor: "pointer"
                       }}
                     >
-                      Apply Now
+                      {candidateResumesLoading ? "Checking resume..." : "Apply Now"}
                     </button>
                   </article>
                 ))}
