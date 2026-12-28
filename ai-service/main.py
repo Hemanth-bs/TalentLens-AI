@@ -1,9 +1,11 @@
-# ---------------------------------------------
-# TALENTLENS AI - FASTAPI SERVICE
-# ---------------------------------------------
+import os
+import secrets
 
-# Import FastAPI to create our API server
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 # ---------------------------------------------
@@ -11,6 +13,7 @@ from fastapi import FastAPI
 # ---------------------------------------------
 
 from schemas import (
+    BasicMatchRequest,
     MatchRequest,
     RagIndexRequest,
     RagRetrieveRequest
@@ -62,6 +65,34 @@ app = FastAPI(
     version="1.0.0"
 )
 
+@app.middleware("http")
+async def verify_service_token(request: Request, call_next):
+
+    public_paths = {"/", "/health", "/docs", "/redoc", "/openapi.json"}
+
+    if request.url.path in public_paths:
+        return await call_next(request)
+
+    expected_token = os.getenv("AI_SERVICE_TOKEN", "")
+    provided_token = request.headers.get("X-AI-Service-Token", "")
+
+    if not expected_token:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "AI service authentication is not configured"}
+        )
+
+    if not secrets.compare_digest(
+        expected_token.encode(),
+        provided_token.encode()
+    ):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Unauthorized AI service request"}
+        )
+
+    return await call_next(request)
+
 
 # ---------------------------------------------
 # ROOT ROUTE
@@ -95,7 +126,7 @@ def health():
 # ---------------------------------------------
 
 @app.post("/match")
-def match_resume(request: MatchRequest):
+def match_resume(request: BasicMatchRequest):
 
     # Calculate keyword + semantic AI matching
     result = calculate_ai_match(

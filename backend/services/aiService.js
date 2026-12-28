@@ -66,7 +66,9 @@ const getAIAnalysis = async (
             method: "POST",
 
             headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "X-AI-Service-Token": process.env.AI_SERVICE_TOKEN
+
             },
 
             body: JSON.stringify({

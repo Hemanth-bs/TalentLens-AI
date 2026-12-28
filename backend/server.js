@@ -130,6 +130,13 @@ app.use("/api/auth", authRoutes);
 // ---------------------------------------------
 
 app.get("/", async (req, res) => {
+        if (process.env.ENABLE_DEV_DASHBOARD !== "true") {
+        return res.json({
+            success: true,
+            service: "TalentLens AI Backend",
+            status: "running"
+        });
+    }
 
     try {
 

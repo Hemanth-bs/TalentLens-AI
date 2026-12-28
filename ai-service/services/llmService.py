@@ -40,7 +40,7 @@ LLM_BASE_URL = os.getenv(
 
 MODEL_NAME = os.getenv(
     "LLM_MODEL",
-    "llama-3.1-8b-instant"
+    "openai/gpt-oss-20b"
 )
 
 REQUEST_TIMEOUT = int(

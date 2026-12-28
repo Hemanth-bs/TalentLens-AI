@@ -9,6 +9,10 @@ from pydantic import BaseModel
 # MATCH + AI ANALYSIS REQUEST
 # ---------------------------------------------
 
+class BasicMatchRequest(BaseModel):
+    resume_text: str
+    job_description: str
+    
 class MatchRequest(BaseModel):
 
     # Unique ID of the job/document being analyzed.
