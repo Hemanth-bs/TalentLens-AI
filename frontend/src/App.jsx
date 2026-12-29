@@ -3301,9 +3301,6 @@ useEffect(() => {
                                 <strong style={{ fontSize: "16px", color: "#0f172a" }}>
                                   Candidate-safe AI Feedback
                                 </strong>
-                                <p style={{ margin: "8px 0 0", color: "#475569", fontSize: "14px" }}>
-                                  Final match score: {candidateFeedback[application._id]?.match?.finalScore ?? "Not available"}
-                                </p>
                               </div>
 
                               <div>
