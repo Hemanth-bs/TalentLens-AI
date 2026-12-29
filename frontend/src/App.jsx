@@ -4987,7 +4987,7 @@ useEffect(() => {
             </p>
 
             <h1>
-              Good morning, {user?.name || "HR"} 👋
+              Hi, {user?.name || "HR"} 
             </h1>
 
           </div>
@@ -4995,7 +4995,7 @@ useEffect(() => {
           <div className="top-actions">
 
             <button className="icon-button">
-              🔔
+              
             </button>
 
             <div className="profile">
