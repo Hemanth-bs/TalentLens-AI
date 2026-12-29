@@ -591,12 +591,13 @@ const getCandidateFeedback = async (req, res) => {
         });
 
         if (!match) {
-            return res.status(404).json({
-                success: false,
-                message:
-                    "Feedback is not available yet. Your application has not been evaluated."
-            });
-        }
+    return res.status(404).json({
+        success: false,
+        code: "FEEDBACK_PENDING",
+        message:
+            "Your application has not been analyzed yet. AI feedback will be available once HR completes the evaluation."
+    });
+}
 
         const matchedSkills = Array.isArray(match.matchedRequiredSkills)
             ? match.matchedRequiredSkills
@@ -657,7 +658,6 @@ const getCandidateFeedback = async (req, res) => {
                     aiMatchedWords
                 },
                 match: {
-                    finalScore: match.finalScore,
                     status: "evaluated"
                 }
             }

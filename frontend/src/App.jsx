@@ -641,32 +641,69 @@ function AppContent() {
   // ---------------------------------------------
 
   const loadCandidateFeedback = async (applicationId) => {
-    const token = localStorage.getItem("talentlens_token");
-    if (!applicationId) return;
+  const token = localStorage.getItem("talentlens_token");
 
-    setFeedbackLoadingId(applicationId);
-    setError("");
+  if (!applicationId) return;
 
-    try {
-      const response = await fetch(
-        `${API_BASE}/api/applications/${applicationId}/feedback`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result?.message || "Feedback is not available yet.");
+  setFeedbackLoadingId(applicationId);
+  setError("");
+  setApplicationNotice(null);
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/applications/${applicationId}/feedback`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
       }
-      setCandidateFeedback((current) => ({
-        ...current,
-        [applicationId]: result?.data || null
-      }));
-    } catch (error) {
-      console.error("Candidate feedback error:", error);
-      setError(error.message || "Feedback is not available yet.");
-    } finally {
-      setFeedbackLoadingId("");
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      if (result.code === "FEEDBACK_PENDING") {
+        setCandidateFeedback((current) => ({
+          ...current,
+          [applicationId]: null
+        }));
+
+        setApplicationNotice({
+          type: "info",
+          message: result.message ||
+            "Your application has not been analyzed yet. Please check again later."
+        });
+
+        return;
+      }
+
+      throw new Error(
+        result.message || "Unable to fetch AI feedback."
+      );
     }
-  };
+
+    setCandidateFeedback((current) => ({
+      ...current,
+      [applicationId]: result.data || null
+    }));
+
+  } catch (error) {
+    console.error("Candidate feedback error:", error);
+
+    setCandidateFeedback((current) => ({
+      ...current,
+      [applicationId]: null
+    }));
+
+    setApplicationNotice({
+      type: "info",
+      message: error.message || "Unable to fetch feedback. Please try again."
+    });
+
+  } finally {
+    setFeedbackLoadingId("");
+  }
+};
 
   // ---------------------------------------------
   // CANDIDATE RESUME LIST / E2E
