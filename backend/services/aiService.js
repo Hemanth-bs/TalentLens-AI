@@ -2,11 +2,54 @@
 // TALENTLENS AI - AI SERVICE
 // ---------------------------------------------
 
-// FastAPI AI service URL
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8000";
+const AI_SERVICE_URL = (
+    process.env.AI_SERVICE_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
 
 // ---------------------------------------------
-// GET BASIC AI MATCH
+// COMMON AUTHENTICATED AI REQUEST
+// ---------------------------------------------
+
+const postToAI = async (endpoint, body, serviceName) => {
+
+    const token = process.env.AI_SERVICE_TOKEN;
+
+    if (!token) {
+        throw new Error(
+            "AI_SERVICE_TOKEN is not configured"
+        );
+    }
+
+    const response = await fetch(
+        `${AI_SERVICE_URL}${endpoint}`,
+        {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json",
+                "X-AI-Service-Token": token
+            },
+
+            body: JSON.stringify(body)
+        }
+    );
+
+    if (!response.ok) {
+
+        const errorText = await response.text();
+
+        throw new Error(
+            `${serviceName} returned status ${response.status}: ${errorText}`
+        );
+    }
+
+    return await response.json();
+};
+
+
+// ---------------------------------------------
+// BASIC AI MATCHING
 // ---------------------------------------------
 
 const getAIMatch = async (
@@ -14,44 +57,19 @@ const getAIMatch = async (
     jobDescription
 ) => {
 
-    const response = await fetch(
-        `${AI_SERVICE_URL}/match`,
+    return postToAI(
+        "/match",
         {
-            method: "POST",
-
-            headers: {
-                "Content-Type": "application/json"
-            },
-
-            body: JSON.stringify({
-                resume_text: resumeText,
-                job_description: jobDescription
-            })
-        }
+            resume_text: resumeText,
+            job_description: jobDescription
+        },
+        "AI matching service"
     );
-
-
-    if (!response.ok) {
-
-        const errorText =
-            await response.text();
-
-        throw new Error(
-            `AI service returned status ${response.status}: ${errorText}`
-        );
-    }
-
-
-    const data =
-        await response.json();
-
-
-    return data;
 };
 
 
 // ---------------------------------------------
-// GET COMPLETE AI ANALYSIS
+// COMPLETE AI ANALYSIS
 // ---------------------------------------------
 
 const getAIAnalysis = async (
@@ -60,53 +78,20 @@ const getAIAnalysis = async (
     documentId
 ) => {
 
-    const response = await fetch(
-        `${AI_SERVICE_URL}/analyze`,
+    return postToAI(
+        "/analyze",
         {
-            method: "POST",
-
-            headers: {
-                "Content-Type": "application/json",
-                "X-AI-Service-Token": process.env.AI_SERVICE_TOKEN
-
-            },
-
-            body: JSON.stringify({
-
-                resume_text:
-                    resumeText,
-
-                job_description:
-                    jobDescription,
-
-                document_id:
-                    documentId
-            })
-        }
+            resume_text: resumeText,
+            job_description: jobDescription,
+            document_id: documentId
+        },
+        "AI analysis service"
     );
-
-
-    if (!response.ok) {
-
-        const errorText =
-            await response.text();
-
-        throw new Error(
-            `AI analysis service returned status ${response.status}: ${errorText}`
-        );
-    }
-
-
-    const data =
-        await response.json();
-
-
-    return data;
 };
 
 
 // ---------------------------------------------
-// INDEX DOCUMENT INTO RAG
+// RAG DOCUMENT INDEXING
 // ---------------------------------------------
 
 const indexDocument = async (
@@ -115,46 +100,15 @@ const indexDocument = async (
     metadata = {}
 ) => {
 
-    const response = await fetch(
-        `${AI_SERVICE_URL}/rag/index`,
+    return postToAI(
+        "/rag/index",
         {
-            method: "POST",
-
-            headers: {
-                "Content-Type": "application/json"
-            },
-
-            body: JSON.stringify({
-
-                document_id:
-                    documentId,
-
-                text:
-                    text,
-
-                metadata:
-                    metadata
-            })
-        }
+            document_id: documentId,
+            text: text,
+            metadata: metadata
+        },
+        "RAG indexing service"
     );
-
-
-    if (!response.ok) {
-
-        const errorText =
-            await response.text();
-
-        throw new Error(
-            `RAG indexing service returned status ${response.status}: ${errorText}`
-        );
-    }
-
-
-    const data =
-        await response.json();
-
-
-    return data;
 };
 
 
@@ -163,13 +117,7 @@ const indexDocument = async (
 // ---------------------------------------------
 
 module.exports = {
-
-    // Basic AI matching
     getAIMatch,
-
-    // Complete AI + RAG + LLM analysis
     getAIAnalysis,
-
-    // RAG document indexing
     indexDocument
 };
