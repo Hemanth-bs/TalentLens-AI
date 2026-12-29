@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
-import "./App.css";
+import "./TalentLensTheme.css";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const jobInputStyle = {
@@ -99,6 +99,48 @@ function renderAiAnalysis(analysis) {
           {renderValue(analysis[key])}
         </div>
       ))}
+    </div>
+  );
+}
+
+function TalentLensPipeline({ applications, loading, error }) {
+  const items = Array.isArray(applications) ? applications : [];
+  const buckets = [
+    { label: "Applied", color: "#8dd4e8", count: 0 },
+    { label: "Shortlisted", color: "#f2d492", count: 0 },
+    { label: "Selected", color: "#a5edc6", count: 0 },
+    { label: "Rejected", color: "#eea1a2", count: 0 },
+    { label: "Other", color: "#b2c6be", count: 0 }
+  ];
+  for (const item of items) {
+    const value = String(item?.status || "Applied").trim().toLowerCase();
+    const bucket = buckets.find(entry => entry.label.toLowerCase() === value) || buckets[4];
+    bucket.count += 1;
+  }
+  const total = items.length;
+  return (
+    <div className="tl-pipeline">
+      <h3>Application pipeline</h3>
+      {error ? <p>Application data unavailable.</p> : loading ? <p>Loading applications…</p> : (
+        <>
+          <div className="tl-pipeline-total"><strong>{total.toLocaleString()}</strong><span>Total applications</span></div>
+          {total > 0 ? (
+            <>
+              <div className="tl-pipeline-track" role="img"
+                aria-label={buckets.map(item => item.label + ": " + item.count).join(", ")}>
+                {buckets.filter(item => item.count > 0).map(item => (
+                  <span key={item.label} style={{ flex: item.count, backgroundColor: item.color }} />
+                ))}
+              </div>
+              <div className="tl-pipeline-legend">
+                {buckets.filter(item => item.label !== "Other" || item.count > 0).map(item => (
+                  <div key={item.label}><i aria-hidden="true" style={{ backgroundColor: item.color }} /><span>{item.label}</span><b>{item.count}</b></div>
+                ))}
+              </div>
+            </>
+          ) : <p>Applications will appear here as candidates apply.</p>}
+        </>
+      )}
     </div>
   );
 }
@@ -1745,501 +1787,103 @@ useEffect(() => {
   // COMMON ROLE SELECTION + LOGIN SCREEN
   // ---------------------------------------------
 
-  if (!isLoggedIn && !selectedRole) {
-    return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "24px",
-          background:
-            "linear-gradient(135deg, #f8fafc, #eef2ff)"
-        }}
-      >
-        <div
-          style={{
-            width: "100%",
-            maxWidth: "700px",
-            background: "#ffffff",
-            borderRadius: "24px",
-            padding: "42px",
-            boxShadow:
-              "0 20px 50px rgba(15, 23, 42, 0.12)",
-            border: "1px solid #e5e7eb"
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "12px",
-              marginBottom: "30px"
-            }}
-          >
-            <div
-              style={{
-                width: "50px",
-                height: "50px",
-                borderRadius: "14px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: "#111827",
-                color: "#ffffff",
-                fontWeight: "800",
-                fontSize: "21px"
-              }}
-            >
-              T
-            </div>
-
-            <div>
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: "26px",
-                  color: "#111827"
-                }}
-              >
-                TalentLens
-              </h1>
-
-              <p
-                style={{
-                  margin: "3px 0 0",
-                  color: "#6b7280",
-                  fontSize: "13px"
-                }}
-              >
-                AI Recruitment
-              </p>
-            </div>
-          </div>
-
-          <div
-            style={{
-              textAlign: "center",
-              marginBottom: "28px"
-            }}
-          >
-            <p
-              style={{
-                margin: "0 0 7px",
-                fontSize: "12px",
-                fontWeight: "700",
-                color: "#7c3aed",
-                letterSpacing: "0.08em"
-              }}
-            >
-              WELCOME
-            </p>
-
-            <h2
-              style={{
-                margin: 0,
-                fontSize: "30px",
-                color: "#111827"
-              }}
-            >
-              Choose your portal
-            </h2>
-
-            <p
-              style={{
-                margin: "9px 0 0",
-                color: "#6b7280",
-                lineHeight: 1.5
-              }}
-            >
-              Continue as an HR professional or candidate.
-            </p>
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(2, minmax(0, 1fr))",
-              gap: "18px"
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedRole("hr");
-                setLoginError("");
-              }}
-              style={{
-                textAlign: "left",
-                padding: "24px",
-                borderRadius: "16px",
-                border: "1px solid #dbeafe",
-                background: "#f8fbff",
-                cursor: "pointer"
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "30px",
-                  marginBottom: "12px"
-                }}
-              >
-                HR
-              </div>
-
-              <h3
-                style={{
-                  margin: "0 0 7px",
-                  color: "#111827",
-                  fontSize: "19px"
-                }}
-              >
-                HR Portal
-              </h3>
-
-              <p
-                style={{
-                  margin: 0,
-                  color: "#6b7280",
-                  lineHeight: 1.5,
-                  fontSize: "13px"
-                }}
-              >
-                Manage jobs, review candidates and use AI-powered matching.
-              </p>
-
-              <div
-                style={{
-                  marginTop: "18px",
-                  color: "#4f46e5",
-                  fontWeight: "700",
-                  fontSize: "13px"
-                }}
-              >
-                Continue as HR →
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedRole("candidate");
-                setLoginError("");
-              }}
-              style={{
-                textAlign: "left",
-                padding: "24px",
-                borderRadius: "16px",
-                border: "1px solid #d1fae5",
-                background: "#f7fffb",
-                cursor: "pointer"
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "30px",
-                  marginBottom: "12px"
-                }}
-              >
-                CV
-              </div>
-
-              <h3
-                style={{
-                  margin: "0 0 7px",
-                  color: "#111827",
-                  fontSize: "19px"
-                }}
-              >
-                Candidate Portal
-              </h3>
-
-              <p
-                style={{
-                  margin: 0,
-                  color: "#6b7280",
-                  lineHeight: 1.5,
-                  fontSize: "13px"
-                }}
-              >
-                Find jobs, submit your profile and track your applications.
-              </p>
-
-              <div
-                style={{
-                  marginTop: "18px",
-                  color: "#047857",
-                  fontWeight: "700",
-                  fontSize: "13px"
-                }}
-              >
-                Continue as Candidate →
-              </div>
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (!isLoggedIn) {
+    const choosingRole = !selectedRole;
     const isCandidate = selectedRole === "candidate";
-
     return (
-      <div
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "24px",
-          background:
-            "linear-gradient(135deg, #f8fafc, #eef2ff)"
-        }}
-      >
-        <div
-          style={{
-            width: "100%",
-            maxWidth: "430px",
-            background: "#ffffff",
-            borderRadius: "20px",
-            padding: "36px",
-            boxShadow:
-              "0 20px 50px rgba(15, 23, 42, 0.12)",
-            border: "1px solid #e5e7eb"
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedRole("");
-              setLoginError("");
-            }}
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "#6b7280",
-              padding: 0,
-              cursor: "pointer",
-              fontSize: "13px",
-              marginBottom: "22px"
-            }}
-          >
-            ← Choose another portal
-          </button>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "12px",
-              marginBottom: "28px"
-            }}
-          >
-            <div
-              style={{
-                width: "48px",
-                height: "48px",
-                borderRadius: "14px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                background: "#111827",
-                color: "#ffffff",
-                fontWeight: "800",
-                fontSize: "20px"
-              }}
-            >
-              T
-            </div>
-
-            <div>
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: "24px",
-                  color: "#111827"
-                }}
-              >
-                TalentLens
-              </h1>
-
-              <p
-                style={{
-                  margin: "3px 0 0",
-                  color: "#6b7280",
-                  fontSize: "13px"
-                }}
-              >
-                AI Recruitment
-              </p>
-            </div>
-          </div>
-
-          <div style={{ marginBottom: "24px" }}>
-            <p
-              style={{
-                margin: "0 0 6px",
-                fontSize: "12px",
-                fontWeight: "700",
-                color: isCandidate
-                  ? "#047857"
-                  : "#7c3aed",
-                letterSpacing: "0.08em"
-              }}
-            >
-              {isCandidate
-                ? "CANDIDATE PORTAL"
-                : "HR PORTAL"}
-            </p>
-
-            <h2
-              style={{
-                margin: 0,
-                fontSize: "30px",
-                color: "#111827"
-              }}
-            >
-              Welcome back
-            </h2>
-
-            <p
-              style={{
-                margin: "8px 0 0",
-                color: "#6b7280",
-                lineHeight: 1.5
-              }}
-            >
-              {isCandidate
-                ? "Sign in to find jobs and track your applications."
-                : "Sign in to manage jobs and evaluate candidates."}
-            </p>
-          </div>
-
-          {loginError && (
-            <div
-              style={{
-                marginBottom: "18px",
-                padding: "12px 14px",
-                borderRadius: "10px",
-                background: "#fef2f2",
-                color: "#b91c1c",
-                border: "1px solid #fecaca",
-                fontSize: "13px",
-                fontWeight: "600"
-              }}
-            >
-              {loginError}
-            </div>
-          )}
-
-          {!isCandidate && (
-            <form onSubmit={handleLogin}>
-              <label
-                style={{
-                  display: "block",
-                  marginBottom: "7px",
-                  fontSize: "13px",
-                  fontWeight: "700",
-                  color: "#374151"
-                }}
-              >
-                HR Email
-              </label>
-
-              <input
-                type="email"
-                value={loginEmail}
-                onChange={(event) => setLoginEmail(event.target.value)}
-                placeholder="Enter HR email"
-                required
-                style={{
-                  width: "100%",
-                  boxSizing: "border-box",
-                  padding: "13px 14px",
-                  marginBottom: "16px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "10px",
-                  fontSize: "14px"
-                }}
-              />
-
-              <label
-                style={{
-                  display: "block",
-                  marginBottom: "7px",
-                  fontSize: "13px",
-                  fontWeight: "700",
-                  color: "#374151"
-                }}
-              >
-                Password
-              </label>
-
-              <input
-                type="password"
-                value={loginPassword}
-                onChange={(event) => setLoginPassword(event.target.value)}
-                placeholder="Enter password"
-                required
-                style={{
-                  width: "100%",
-                  boxSizing: "border-box",
-                  padding: "13px 14px",
-                  marginBottom: "20px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "10px",
-                  fontSize: "14px"
-                }}
-              />
-
-              <button
-                type="submit"
-                disabled={loggingIn}
-                style={{
-                  width: "100%",
-                  border: "none",
-                  borderRadius: "10px",
-                  padding: "14px",
-                  background: "#111827",
-                  color: "#ffffff",
-                  fontSize: "15px",
-                  fontWeight: "700",
-                  cursor: loggingIn ? "not-allowed" : "pointer",
-                  opacity: loggingIn ? 0.7 : 1
-                }}
-              >
-                {loggingIn ? "Signing in..." : "Sign in as HR"}
-              </button>
-            </form>
-          )}
-
-          {isCandidate && (
-            <div style={{ marginTop: "8px" }}>
-              <p style={{ margin: "0 0 18px", color: "#64748b", fontSize: "14px", lineHeight: 1.6 }}>
-                Sign in securely with your Google account to access your candidate dashboard, find jobs, and track your applications.
-              </p>
-
-              <div style={{ display: "flex", justifyContent: "center", width: "100%" }}>
-                <GoogleLogin
-                  onSuccess={handleGoogleLogin}
-                  onError={() => setLoginError("Google sign-in was cancelled or failed. Please try again.")}
-                  text="continue_with"
-                  shape="rectangular"
-                  width="350"
-                  useOneTap={false}
-                />
+      <main className="tl-entry">
+        <div className="tl-entry-shell">
+          <aside className="tl-entry-intro">
+            <div className="tl-brand">
+              <span className="tl-mark" aria-hidden="true">T</span>
+              <div>
+                <span className="tl-brand-name">TalentLens</span>
+                <span className="tl-brand-sub">AI Recruitment</span>
               </div>
-
-              <p style={{ margin: "14px 0 0", color: "#6b7280", fontSize: "12px", textAlign: "center", lineHeight: 1.5 }}>
-                Candidate accounts only · No candidate password required
-              </p>
             </div>
-          )}
+            <div className="tl-intro-copy">
+              {choosingRole ? (
+                <>
+                  <h1>Find the right people.<br /><em>Find your next opportunity.</em></h1>
+                  <p>One workspace for recruiters and candidates, with AI-assisted resume analysis and job matching.</p>
+                </>
+              ) : isCandidate ? (
+                <>
+                  <h1>Move your career <em>forward.</em></h1>
+                  <p>Build your profile, discover open roles and track your applications in one place.</p>
+                </>
+              ) : (
+                <>
+                  <h1>Make better <em>hiring decisions.</em></h1>
+                  <p>Manage job postings, evaluate candidate skills and review application insights from a single workspace.</p>
+                </>
+              )}
+            </div>
+          </aside>
+          <section className="tl-entry-panel" aria-label={choosingRole ? "Choose portal" : "Sign in"}>
+            {choosingRole ? (
+              <>
+                <h2>Choose your portal</h2>
+                <p>Select the workspace that matches your role.</p>
+                <div className="tl-role-list">
+                  <button type="button" className="tl-role-card"
+                    onClick={() => { setSelectedRole("hr"); setLoginError(""); }}>
+                    <span className="tl-role-icon" aria-hidden="true">HR</span>
+                    <span><strong>HR Portal</strong><small>Post jobs, review applications and evaluate candidates.</small></span>
+                    <span className="tl-role-arrow" aria-hidden="true">→</span>
+                  </button>
+                  <button type="button" className="tl-role-card"
+                    onClick={() => { setSelectedRole("candidate"); setLoginError(""); }}>
+                    <span className="tl-role-icon" aria-hidden="true">CV</span>
+                    <span><strong>Candidate Portal</strong><small>Find opportunities, upload your resume and apply.</small></span>
+                    <span className="tl-role-arrow" aria-hidden="true">→</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button type="button" className="tl-back"
+                  onClick={() => { setSelectedRole(""); setLoginError(""); }}>← Choose another portal</button>
+                <div className="tl-portal-label">{isCandidate ? "Candidate portal" : "HR portal"}</div>
+                <h2>Welcome back</h2>
+                <p className="tl-login-desc">{isCandidate
+                  ? "Sign in with your Google account to continue."
+                  : "Sign in to access your recruitment workspace."}</p>
+                {loginError && <div className="tl-auth-error" role="alert">{loginError}</div>}
+                {isCandidate ? (
+                  <>
+                    <div className="tl-google-box">
+                      <GoogleLogin
+                        onSuccess={handleGoogleLogin}
+                        onError={() => setLoginError("Google sign-in was cancelled or failed. Please try again.")}
+                        text="continue_with"
+                        shape="rectangular"
+                        width="280"
+                        useOneTap={false}
+                      />
+                    </div>
+                    <p className="tl-login-foot">Candidate accounts only. No separate password required.</p>
+                  </>
+                ) : (
+                  <form className="tl-login-form" onSubmit={handleLogin}>
+                    <label htmlFor="tl-hr-email">HR email</label>
+                    <input id="tl-hr-email" type="email" autoComplete="email"
+                      value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)}
+                      placeholder="Enter HR email" required />
+                    <label htmlFor="tl-hr-password">Password</label>
+                    <input id="tl-hr-password" type="password" autoComplete="current-password"
+                      value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)}
+                      placeholder="Enter password" required />
+                    <button className="tl-login-submit" type="submit" disabled={loggingIn}>
+                      {loggingIn ? "Signing in..." : "Sign in as HR"}
+                    </button>
+                  </form>
+                )}
+              </>
+            )}
+          </section>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -2275,71 +1919,37 @@ useEffect(() => {
           color: "#111827"
         }}
       >
-        <header className="candidate-topbar"
-          style={{
-            background: "#111827",
-            color: "#fff",
-            padding: "18px 28px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "20px"
-          }}
-        >
-          <div>
-            <strong style={{ fontSize: "22px" }}>
-              TalentLens
-            </strong>
-
-            <span
-              style={{
-                display: "block",
-                fontSize: "12px",
-                color: "#cbd5e1",
-                marginTop: "3px"
-              }}
-            >
-              Candidate Portal
-            </span>
+        <header className="candidate-topbar">
+          <div className="tl-brand">
+            <span className="tl-mark" aria-hidden="true">T</span>
+            <div>
+              <span className="tl-brand-name">TalentLens</span>
+              <span className="tl-brand-sub">Candidate Portal</span>
+            </div>
           </div>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "14px"
-            }}
-          >
-            <span>
-              {user?.name || "Candidate"}
+          <div className="tl-user">
+            <span className="tl-avatar" aria-hidden="true">
+              {String(user?.name || "Candidate").trim().slice(0, 1).toUpperCase() || "C"}
             </span>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              style={{
-                border: "1px solid #475569",
-                background: "transparent",
-                color: "#fff",
-                borderRadius: "8px",
-                padding: "8px 12px",
-                cursor: "pointer"
-              }}
-            >
-              Logout
-            </button>
+            <div className="tl-user-details">
+              <strong>{user?.name || "Candidate"}</strong>
+              <small>Candidate account</small>
+            </div>
+            <button type="button" className="secondary-button" onClick={handleLogout}>Logout</button>
           </div>
         </header>
 
+
         <main
           className="candidate-main"
+          data-section={activeSection}
           style={{
             maxWidth: "none",
             margin: "0 auto",
             padding: "38px clamp(24px, 5vw, 76px) 64px"
           }}
         >
-          <div style={{ marginBottom: "28px" }}>
+          <div className="tl-candidate-hero" style={{ marginBottom: "28px" }}>
             <p
               style={{
                 margin: 0,
@@ -2358,7 +1968,7 @@ useEffect(() => {
                 fontSize: "32px"
               }}
             >
-              Welcome, {user?.name || "Candidate"} 👋
+              Welcome, {user?.name || "Candidate"}
             </h1>
 
             <p
@@ -2391,6 +2001,7 @@ useEffect(() => {
               <button
                 key={section}
                 type="button"
+                aria-current={activeSection === section ? "page" : undefined}
                 onClick={() =>
                   handleNavigation(section)
                 }
@@ -2414,6 +2025,7 @@ useEffect(() => {
                   cursor: "pointer"
                 }}
               >
+                <span className="tl-nav-icon" aria-hidden="true">{{"Dashboard":"⌂","Find Jobs":"▣","My Applications":"▤","Resume":"▥","Profile":"◎","Settings":"⚙︎"}[section]}</span>
                 {section}
               </button>
             ))}
@@ -2483,6 +2095,7 @@ useEffect(() => {
                 )}
 
               <div
+                className="tl-job-grid"
                 style={{
                   display: "grid",
                   gridTemplateColumns:
@@ -2492,6 +2105,7 @@ useEffect(() => {
               >
                 {candidateJobs.map((job) => (
                   <article
+                    className="tl-job-card"
                     key={job._id}
                     style={{
                       background: "#fff",
@@ -3286,7 +2900,7 @@ useEffect(() => {
                           </button>
 
                           {candidateFeedback[application._id] && (
-                            <div
+                            <div className="tl-feedback"
                               style={{
                                 marginTop: "14px",
                                 padding: "18px",
@@ -3410,7 +3024,7 @@ useEffect(() => {
                 </p>
               </div>
 
-              <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "22px" }}>
+              <div className="tl-upload-panel" style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "22px" }}>
                 <input
                   id="resume-upload-input"
                   type="file"
@@ -3560,7 +3174,7 @@ useEffect(() => {
             </section>
           ) : activeSection === "Dashboard" ? (
             <section style={{ display: "grid", gap: "20px" }}>
-              <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "18px", padding: "26px" }}>
+              <div className="tl-dashboard-overview" style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "18px", padding: "26px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap" }}>
                   <div>
                     <p style={{ margin: "0 0 8px", color: "#2563eb", fontSize: "12px", fontWeight: "800", letterSpacing: "0.08em" }}>YOUR OVERVIEW</p>
@@ -3570,13 +3184,13 @@ useEffect(() => {
                   <button type="button" onClick={() => handleNavigation("Find Jobs")} style={{ border: 0, borderRadius: "10px", background: "#2563eb", color: "#fff", padding: "11px 16px", fontWeight: "700", cursor: "pointer" }}>Explore jobs →</button>
                 </div>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "16px" }}>
+              <div className="tl-candidate-metrics" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "16px" }}>
                 {[
                   { label: "Profile skills", value: Array.isArray(candidateProfile.skills) ? candidateProfile.skills.length : 0, note: "Skills added to your profile", action: "Profile", cta: "Update profile" },
                   { label: "Applications", value: applicationsLoading ? "…" : candidateApplications.length, note: "Applications you have submitted", action: "My Applications", cta: "View applications" },
                   { label: "Available jobs", value: jobsLoading ? "…" : candidateJobs.length, note: "Jobs open for applying", action: "Find Jobs", cta: "Browse jobs" }
                 ].map((item) => (
-                  <article key={item.label} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "20px" }}>
+                  <article className="tl-candidate-stat" key={item.label} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "20px" }}>
                     <p style={{ margin: 0, color: "#64748b", fontSize: "13px", fontWeight: "600" }}>{item.label}</p>
                     <p style={{ margin: "10px 0 6px", fontSize: "30px", fontWeight: "800", color: "#111827" }}>{item.value}</p>
                     <p style={{ margin: "0 0 16px", color: "#64748b", fontSize: "12px" }}>{item.note}</p>
@@ -3584,7 +3198,7 @@ useEffect(() => {
                   </article>
                 ))}
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
+              <div className="tl-dashboard-actions" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
                 <article style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "22px" }}>
                   <h3 style={{ margin: "0 0 8px" }}>Complete your profile</h3>
                   <p style={{ color: "#64748b", lineHeight: 1.6, margin: "0 0 16px" }}>Add your skills, education, experience, and links so your candidate profile is ready for review.</p>
@@ -3635,7 +3249,7 @@ useEffect(() => {
         </main>
 
         {applicationNotice && (
-          <div
+          <div className="tl-notification" role="status" aria-live="polite"
             style={{
               position: "fixed",
               top: "24px",
@@ -3775,7 +3389,7 @@ useEffect(() => {
           ))}
           <p className="nav-title">MANAGEMENT</p>
           <button className={`nav-item ${activeSection === "Candidates" ? "active" : ""}`} onClick={() => handleNavigation("Candidates")}><span>♙</span>Candidates</button>
-          <button className={`nav-item ${activeSection === "Settings" ? "active" : ""}`} onClick={() => handleNavigation("Settings")}><span>⚙</span>Settings</button>
+          <button className={`nav-item ${activeSection === "Settings" ? "active" : ""}`} onClick={() => handleNavigation("Settings")}><span>⚙︎</span>Settings</button>
         </nav>
         <div className="ai-status"><div className="status-dot"></div><div><strong>AI Service Online</strong><span>All systems operational</span></div></div>
       </aside>
@@ -3787,7 +3401,7 @@ useEffect(() => {
         {message && <div style={{ margin: "0 0 18px", padding: "13px 18px", borderRadius: "10px", background: "#ecfdf5", color: "#047857", border: "1px solid #a7f3d0", fontWeight: "600" }}>✓ {message}</div>}
         {error && <div style={{ margin: "0 0 18px", padding: "13px 18px", borderRadius: "10px", background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", fontWeight: "600" }}>⚠ {error}</div>}
         <section className="section">
-          <div className="section-heading"><div><span>HR WORKSPACE</span><h2>{title}</h2><p>{subtitle}</p></div></div>
+          <div className="section-heading tl-page-summary"><p>{subtitle}</p></div>
           {content}
         </section>
       </main>
@@ -4064,7 +3678,7 @@ useEffect(() => {
                 handleNavigation("Settings")
               }
             >
-              <span>⚙</span>
+              <span>⚙︎</span>
               Settings
             </button>
 
@@ -4640,6 +4254,7 @@ useEffect(() => {
                   >
                     {hrJobs.map((job) => (
                       <article
+                        className="tl-hr-job-card"
                         key={job._id}
                         style={{
                           background: "#ffffff",
@@ -4951,7 +4566,7 @@ useEffect(() => {
               handleNavigation("Settings")
             }
           >
-            <span>⚙</span>
+            <span>⚙︎</span>
             Settings
           </button>
 
@@ -5075,7 +4690,7 @@ useEffect(() => {
         {/* HERO */}
         {/* --------------------------------------------- */}
 
-        <section className="hero-section" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+        <section className="hero-section tl-hr-hero" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
 
           <div className="hero-content">
 
@@ -5142,6 +4757,7 @@ useEffect(() => {
             )}
 
           </div>
+          <TalentLensPipeline applications={hrApplications} loading={hrApplicationsLoading} error={hrApplicationsError} />
         </section>
 
         {/* --------------------------------------------- */}
