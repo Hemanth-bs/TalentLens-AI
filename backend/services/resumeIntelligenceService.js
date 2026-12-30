@@ -15,26 +15,40 @@
      "CSS", "CSS3", "Vite", "Mongoose", "Machine Learning",
      "Deep Learning", "Generative AI", "Scikit-learn", "TensorFlow",
      "PyTorch", "Pandas", "NumPy", "SHAP", "igraph", "CNN",
-     "Vision Transformer"
+     "Vision Transformer", "RAG", "Graph Analytics", "VS Code", "Postman",
+     "Data Structures", "Algorithms", "Object-Oriented Programming",
+     "Linux", "Bash", "PowerShell", "Kubernetes", "Redis", "SQLite",
+     "Django", "Spring Boot", "Next.js", "NestJS", "Tailwind CSS",
+     "Flutter", "Kotlin", "Swift", "Go", "Rust", "Ruby", "PHP",
+     "Selenium", "Jest", "JUnit", "Pytest", "Power BI", "Tableau",
+     "Excel", "Apache Spark", "Kafka", "CI/CD", "Jenkins", "Terraform",
+     "GCP", "REST", "GraphQL", "JWT", "OAuth", "NLP", "LLM",
+     "Computer Vision", "FAISS", "OpenCV", "XGBoost", "LightGBM"
  ];
-
- // ---------------------------------------------
- // EXTRACT SKILLS
- // ---------------------------------------------
-
- const extractSkills = (text) => {
-     const source = String(text || "").toLowerCase();
-
-     return knownSkills.filter((skill) => {
-         const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-         const pattern = new RegExp(
-             `(^|[^a-z0-9+#.])${escaped}(?=$|[^a-z0-9+#.])`,
-             "i"
-         );
-         return pattern.test(source);
-     });
- };
-
+ const aliases = new Map([
+     ...knownSkills.map(x => [x.toLowerCase(), x]),
+     ["react.js","React"], ["reactjs","React"], ["nodejs","Node.js"],
+     ["express","Express.js"], ["postgres","PostgreSQL"], ["scikit learn","Scikit-learn"],
+     ["sklearn","Scikit-learn"], ["rest api","REST APIs"], ["restful apis","REST APIs"],
+     ["rest","REST APIs"], ["visual studio code","VS Code"], ["oops","Object-Oriented Programming"],
+     ["oop","Object-Oriented Programming"], ["retrieval-augmented generation","RAG"]
+ ]);
+ const unique = values => [...new Map(values.filter(Boolean).map(x=>[x.toLowerCase(), x])).values()];
+ const canonical = value => aliases.get(value.toLowerCase()) || value;
+ // Match complete tokens, not Java inside JavaScript, C inside C++, or Git inside GitHub.
+ const extractKnownSkills = text => unique([...aliases].filter(([alias]) => {
+     if (["go","rest"].includes(alias)) return false;
+     const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+     return new RegExp(`(^|[^a-z0-9+#.])${escaped}(?=$|[^a-z0-9+#.]|\\.(?=\\s|$))`, "i").test(String(text || ""));
+ }).map(([,name])=>aliases.get(name.toLowerCase()) || name));
+ const skillCategory = /^(?:programming(?: languages)?|languages|coding languages|frontend(?: technologies)?|front.end|backend(?: technologies)?|back.end|web(?: technologies| development)?|frameworks(?: and libraries)?|libraries|databases?|database management|data(?: and machine learning| science| analysis| analytics)?|machine learning|ai(?: and ml)?|development tools|developer tools|tools(?: and platforms)?|cloud(?: and devops)?|devops|operating systems|core(?: computer science| concepts)?|technical skills|technical expertise|version control|software|technologies|tech stack|stack|skills|soft skills|interpersonal skills)\s*[:：]\s*/i;
+ const splitSkillList = line => unique(cleanBullet(line)
+     .replace(skillCategory,"")
+     .split(/[,;|•●▪◦]|\s+[–—]\s+/)
+     .map(x=>cleanBullet(x).replace(/[.;]+$/,"").trim())
+     .filter(x=>x && x.length<=70 && x.split(/\s+/).length<=7 && !/https?:|@|[!?]/.test(x))
+     .map(canonical));
+ const knownSoft = /^(?:communication(?: skills)?|teamwork|team collaboration|leadership|adaptability|continuous learning|analytical thinking|critical thinking|problem[ -]solving|attention to detail|time management|creativity|decision[ -]making|interpersonal skills|self[- ]motivation|collaboration|organizational skills)$/i;
  // ---------------------------------------------
  // EXTRACT EXPERIENCE
  // ---------------------------------------------
@@ -116,6 +130,7 @@
          "Technology Stack", "Tech Stack", "Skills Summary",
          "Areas of Expertise", "Competencies"
      ],
+     softSkills: ["Soft Skills", "Interpersonal Skills", "Professional Skills", "Personal Skills"],
      other: [
          "Achievements", "Awards", "Publications", "Interests", "Hobbies",
          "Languages", "Languages Known", "Additional Information",
@@ -131,53 +146,48 @@
      ...new Set(Object.values(SECTION_GROUPS).flat())
  ];
 
- const isSectionHeading = (line, names = ALL_SECTION_NAMES) => {
-     const normalized = normalizeHeading(line);
-     if (!normalized) return false;
-
-     return names.some((name) => {
-         const heading = normalizeHeading(name);
-
-         if (normalized === heading) return true;
-         if (!normalized.startsWith(heading)) return false;
-
-         const suffix = normalized.slice(heading.length);
-         return /^[\s(|/–—:-]/.test(suffix) ||
-             /^\s+(?:&|and)\s+/.test(suffix);
-     });
+ // A heading is a whole line or an explicit label, not a prefix of a project title.
+ const headingMatch = (line, names) => {
+     const plain = cleanBullet(line);
+     if (names.some(name=>normalizeHeading(plain)===normalizeHeading(name))) return { inline:"" };
+     const colon = plain.indexOf(":") >= 0 ? plain.indexOf(":") : plain.indexOf("：");
+     if (colon >= 0 && names.some(name=>normalizeHeading(plain.slice(0,colon))===normalizeHeading(name))) {
+         return { inline:plain.slice(colon+1).trim() };
+     }
+     return null;
  };
-
- const getSection = (
-     text,
-     sectionNames,
-     nextSections = ALL_SECTION_NAMES
- ) => {
-     const lines = String(text || "")
-         .replace(/\r\n?/g, "\n")
-         .split("\n")
-         .map((line) => line.trim());
-
-     let startIndex = -1;
-
-     for (let i = 0; i < lines.length; i++) {
-         if (isSectionHeading(lines[i], sectionNames)) {
-             startIndex = i + 1;
-             break;
+ const isSectionHeading = (line, names = ALL_SECTION_NAMES) => Boolean(headingMatch(line,names));
+ const getSection = (text, sectionNames, nextSections = ALL_SECTION_NAMES) => {
+     const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n").map(line=>line.trim());
+     const collected = [];
+     let inside = false;
+     for (const line of lines) {
+         const heading = headingMatch(line,sectionNames);
+         if (heading) {
+             inside=true;
+             if (heading.inline) collected.push(heading.inline);
+             continue;
          }
+         if (inside && isSectionHeading(line,nextSections)) break;
+         if (inside && line) collected.push(line);
      }
-
-     if (startIndex === -1) return [];
-
-     let endIndex = lines.length;
-
-     for (let i = startIndex; i < lines.length; i++) {
-         if (isSectionHeading(lines[i], nextSections)) {
-             endIndex = i;
-             break;
-         }
-     }
-
-     return lines.slice(startIndex, endIndex).filter(Boolean);
+     return collected;
+ };
+ const extractSkills = (text, projectDetails) => {
+     const explicit = getSection(text,SECTION_GROUPS.skills,
+         ALL_SECTION_NAMES.filter(x=>!SECTION_GROUPS.skills.includes(x) && x!=="Languages"));
+     const listed = explicit.flatMap(line=>{
+         const cleaned=cleanBullet(line);
+         if (looksLikeDescription(cleaned) && !skillCategory.test(cleaned)) return [];
+         // Only trust short skill-list entries, not resume paragraphs.
+         if (!skillCategory.test(cleaned) && !/[,;|•]/.test(cleaned) && cleaned.split(/\s+/).length>5) return [];
+         return splitSkillList(cleaned);
+     });
+     const softSkills=unique([...getSection(text,SECTION_GROUPS.softSkills).flatMap(splitSkillList),...listed.filter(x=>knownSoft.test(x))]);
+     const softSet=new Set(softSkills.map(s=>s.toLowerCase()));
+     const skills=unique([...extractKnownSkills(text),...listed,...projectDetails.flatMap(p=>p.technologies)])
+         .filter(s=>!knownSoft.test(s)&&!softSet.has(s.toLowerCase()));
+     return {skills,softSkills};
  };
 
  // ---------------------------------------------
@@ -277,115 +287,56 @@
  // EXTRACT PROJECTS
  // ---------------------------------------------
 
- const extractProjects = (text) => {
-     if (!text || !String(text).trim()) return [];
-
-     const source = String(text).replace(/\r\n?/g, "\n");
-     const lines = source.split("\n").map(line => line.trim()).filter(Boolean);
-     console.log("RESUME TEXT AROUND PROJECTS:", lines.filter(line => /projects|financial fraud|agriculens|certifications/i.test(line)));
-
-     const projectNames = SECTION_GROUPS.projects;
-     const endNames = ALL_SECTION_NAMES.filter(
-         name => !projectNames.includes(name)
-     );
-
-     let start = -1;
-
-     for (let i = 0; i < lines.length; i++) {
-         const heading = normalizeHeading(lines[i]);
-
-         if (projectNames.some(name => heading === normalizeHeading(name))) {
-             start = i + 1;
-             break;
-         }
-     }
-
-     // Fallback for PDFs where text extraction merges section headings
-     // and content onto the same line.
-     let sectionLines = [];
-
-     if (start !== -1) {
-         for (let i = start; i < lines.length; i++) {
-             if (endNames.some(name => normalizeHeading(lines[i]) === normalizeHeading(name))) {
-                 break;
-             }
-             sectionLines.push(lines[i]);
-         }
-     } else {
-         const headingPattern = /\bprojects?\b/i;
-         const match = source.match(headingPattern);
-
-         if (match) {
-             const remainder = source.slice(match.index + match[0].length);
-             const endPattern = /\n\s*(?:certifications?|education|experience|work experience|technical skills|skills|achievements|awards|languages known)\s*\n/i;
-             const endMatch = remainder.match(endPattern);
-             sectionLines = (endMatch ? remainder.slice(0, endMatch.index) : remainder)
-                 .split("\n")
-                 .map(line => line.trim())
-                 .filter(Boolean);
-         }
-     }
-
-     const projects = [];
-     const seen = new Set();
-
-     for (let i = 0; i < sectionLines.length; i++) {
-         let line = cleanBullet(sectionLines[i]);
+ const month = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+ const periodPattern = new RegExp(`(?:${month}\\.?\\s+)?(?:19|20)\\d{2}\\s*[-–—]\\s*(?:(?:${month}\\.?\\s+)?(?:19|20)\\d{2}|Present|Current|Now)\\b`, "i");
+ const periodOnly = (line)=> {
+     const match=line.match(periodPattern);
+     return match && line.replace(match[0],"").trim().length===0;
+ };
+ const stackLabel = /^(?:tech(?:nology)? stack|technologies(?: used)?|technology|tools(?: used)?|frameworks|languages|built with|stack)\s*[:：]\s*/i;
+ const extractStack = (line, hasProject) => {
+     const labeled = stackLabel.test(line);
+     const values=splitSkillList(line.replace(stackLabel,""));
+     if (!values.length) return null;
+     if (labeled) return values;
+     const known=values.filter(v=>aliases.has(v.toLowerCase())).length;
+     if (hasProject && known && known/values.length>=0.6 && (values.length>1 || known===1 && values.length===1)) return values;
+     return null;
+ };
+ const extractProjectDetails = text => {
+     const lines=getSection(text,SECTION_GROUPS.projects,ALL_SECTION_NAMES.filter(x=>!SECTION_GROUPS.projects.includes(x) && !["Tech Stack","Technology Stack","Languages"].includes(x)));
+     const result=[], byTitle=new Map();
+     let current=null;
+     for (const raw of lines) {
+         let line=cleanBullet(raw);
          if (!line) continue;
-
-         // Skip descriptions and technology-stack bullets.
-         if (looksLikeDescription(line)) continue;
-
-         // PDF extraction may prefix titles with labels or bullets.
-         line = line.replace(/^(?:project title|project name)\s*:\s*/i, "").trim();
-
-         // Some PDFs merge the previous project's description and the next title.
-         // Recover a known title if it appears as a distinct phrase in the line.
-         const knownProjectTitles = [
-             "Financial Fraud Detection & Risk Analytics System",
-             "Agriculens – Crop Leaf Disease Detection",
-             "Agriculens - Crop Leaf Disease Detection"
-         ];
-
-         const knownMatch = knownProjectTitles.find(title =>
-             line.toLowerCase().includes(title.toLowerCase())
-         );
-
-         if (knownMatch) {
-             const title = knownMatch.replace(/\s+/g, " ").trim();
-             const key = title.toLowerCase();
-
-             if (!seen.has(key)) {
-                 seen.add(key);
-                 projects.push(title.replace("Agriculens -", "Agriculens –"));
+         if (periodOnly(line)) { if(current&&!current.period) current.period=line; continue; }
+         const stack=extractStack(line,Boolean(current));
+         if (stack) { if(current) current.technologies=unique([...current.technologies,...stack]); continue; }
+         if (looksLikeDescription(line)) {
+             if(current && !/^(?:https?:|www\.|(?:description|overview|features|responsibilities|role|duration|team size|project link|github|live demo|source code|urls?|objective|outcomes|results)\s*:)/i.test(line)) {
+                 current.descriptions.push(line);
              }
              continue;
          }
-
-         const next = cleanBullet(sectionLines[i + 1] || "");
-
-         if (
-             /^[A-Z]{2,5}$/.test(line) &&
-             /^[A-Z][A-Za-z0-9-]{2,}$/.test(next) &&
-             !looksLikeDescription(next)
-         ) {
-             line += " " + next;
-             i++;
+         const period=line.match(periodPattern)?.[0] || "";
+         const title=cleanProjectTitle(period ? line.replace(period,"") : line);
+         if (!isLikelyProjectTitle(title)) {
+             if (current && current.descriptions.length && /^[a-z]/.test(line)) {
+                 current.descriptions[current.descriptions.length-1]+=" "+line;
+             }
+             continue;
          }
-
-         const title = cleanProjectTitle(line);
-
-         if (!isLikelyProjectTitle(title)) continue;
-
-         const key = title.toLowerCase().replace(/\s+/g, " ");
-
-         if (!seen.has(key)) {
-             seen.add(key);
-             projects.push(title);
-         }
+         // Wrapped prose and generic bullet sentences are not additional projects.
+         const words=title.match(/[A-Za-z][\w'-]*/g) || [];
+         const important=words.filter(w=>!/^(?:a|an|and|the|of|for|with|to|in|on|or|by|at)$/i.test(w));
+         const titleCase=important.filter(w=>/^[A-Z]/.test(w)).length;
+         if (!period && !/^project (?:title|name)\s*:/i.test(line) && important.length>2 && titleCase/important.length<0.5) continue;
+         const key=title.toLowerCase().replace(/\s+/g," ");
+         if (!byTitle.has(key)) { current={title,technologies:[],period,descriptions:[]}; byTitle.set(key,current);result.push(current); }
+         else current=byTitle.get(key);
      }
-
-     return projects;
+     return result;
  };
 
  // ---------------------------------------------
@@ -454,21 +405,15 @@
 
      const text = String(resumeText);
 
+     const projectDetails = extractProjectDetails(text);
      const result = {
-         skills: extractSkills(text),
+         ...extractSkills(text, projectDetails),
+         projectDetails,
          experience: extractExperience(text),
          education: extractEducation(text),
-         projects: extractProjects(text),
+         projects: projectDetails.map(project=>project.title),
          certifications: extractCertifications(text)
      };
-
-     console.log("Resume intelligence result:", {
-         skills: result.skills,
-         experience: result.experience,
-         education: result.education,
-         projects: result.projects,
-         certifications: result.certifications
-     });
 
      return result;
  };
@@ -478,5 +423,6 @@
  // ---------------------------------------------
 
  module.exports = {
-     analyzeResume
+     analyzeResume,
+     ANALYSIS_VERSION: 2
  };

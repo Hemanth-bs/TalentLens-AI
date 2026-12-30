@@ -146,11 +146,17 @@ const jobDescriptionSchema = new mongoose.Schema(
             enum: [
                 "Draft",
                 "Open",
+                "Paused",
                 "Closed"
             ],
             default: "Draft"
         },
 
+
+        closedAt: { type: Date, default: null },
+        closureReason: { type: String, enum: ["deadline", "manual", "legacy"], default: null },
+        recruitmentCompletedAt: { type: Date, default: null },
+        applicationGateVersion: { type: Number, default: 0, select: false },
 
         // =================================================
         // RAG / PROCESSING STATUS

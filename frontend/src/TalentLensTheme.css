@@ -1,4 +1,4 @@
-/* TalentLens — visual refresh, no external assets or runtime dependencies. */
+/* TalentNova — visual refresh, no external assets or runtime dependencies. */
 :root {
   font-family: Inter, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   color: #18342f;
@@ -335,4 +335,17 @@ button.primary-button:not(:disabled):hover, .tl-primary:not(:disabled):hover, .t
   .candidate-nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .tl-candidate-metrics > article:last-child { grid-column: 1 / -1; }
   .app .section [style*="grid-template-columns: repeat(auto-fit"], .candidate-main section [style*="grid-template-columns: repeat(auto-fit"]:not(.tl-candidate-metrics) { grid-template-columns: minmax(0,1fr) !important; }
+}
+
+/* TalentNova icon upgrade */
+.tl-mark, .brand-icon {
+  background: #103c34 url("/talentnova-mark.png") center / cover no-repeat !important;
+  color: transparent !important;
+  font-size: 0 !important;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px #b0e7d442;
+}
+.tl-mark::before, .tl-mark::after, .brand-icon::before, .brand-icon::after {
+  content: none !important;
+  display: none !important;
 }

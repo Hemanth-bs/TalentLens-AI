@@ -60,8 +60,8 @@ from services.analysisService import (
 # ---------------------------------------------
 
 app = FastAPI(
-    title="TalentLens AI Service",
-    description="AI, ML and RAG service for TalentLens AI",
+    title="TalentNova AI Service",
+    description="AI, ML and RAG service for TalentNova AI",
     version="1.0.0"
 )
 
@@ -103,7 +103,7 @@ def root():
 
     return {
         "success": True,
-        "message": "TalentLens AI Service is running!"
+        "message": "TalentNova AI Service is running!"
     }
 
 

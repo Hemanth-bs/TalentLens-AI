@@ -9,6 +9,7 @@ const {
 
 const {
     applyForJob,
+    downloadApplicationResume,
     getMyApplications,
     getHRApplications,
     getHRCandidateAnalysis,
@@ -63,6 +64,8 @@ router.get(
 // ---------------------------------------------
 // HR can view persisted matching analysis for
 // an application belonging to their company.
+
+router.get("/:applicationId/resume/file", protect, requireRole("hr"), downloadApplicationResume);
 
 router.get(
     "/:applicationId/analysis",

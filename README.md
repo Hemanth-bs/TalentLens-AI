@@ -1,12 +1,12 @@
-# TalentLens AI — AI-Powered Resume Matching & Recruitment
+# TalentNova AI — AI-Powered Resume Matching & Recruitment
 
-TalentLens AI is an intelligent recruitment and resume analysis platform designed to help recruiters evaluate candidates more efficiently. It combines traditional backend technologies, machine learning, Generative AI, and Retrieval-Augmented Generation (RAG) to analyze resumes against job requirements and deliver relevant, explainable matching insights.
+TalentNova AI is an intelligent recruitment and resume analysis platform designed to help recruiters evaluate candidates more efficiently. It combines traditional backend technologies, machine learning, Generative AI, and Retrieval-Augmented Generation (RAG) to analyze resumes against job requirements and deliver relevant, explainable matching insights.
 
 The platform provides separate experiences for recruiters and candidates, connecting resume processing, job management, candidate matching, and AI-powered feedback in one application.
 
 ## 🎯 Project Objective
 
-The goal of TalentLens AI is to make resume screening more intelligent, relevant, and explainable by combining structured candidate information with AI-powered analysis.
+The goal of TalentNova AI is to make resume screening more intelligent, relevant, and explainable by combining structured candidate information with AI-powered analysis.
 
 The system aims to:
 
@@ -46,7 +46,7 @@ The system aims to:
 
 ## 🧠 AI Approach
 
-TalentLens AI combines resume processing, skill matching, and AI-assisted analysis to evaluate how closely a candidate's profile aligns with a job description.
+TalentNova AI combines resume processing, skill matching, and AI-assisted analysis to evaluate how closely a candidate's profile aligns with a job description.
 
 ### RAG Workflow
 
@@ -258,7 +258,7 @@ Potential improvements include:
 
 ## 👨‍💻 Project Status
 
-TalentLens AI is an evolving full-stack project focused on AI-assisted recruitment, resume intelligence, and candidate-job matching. Features and implementation details may change as development continues.
+TalentNova AI is an evolving full-stack project focused on AI-assisted recruitment, resume intelligence, and candidate-job matching. Features and implementation details may change as development continues.
 
 ## 📄 License
 
@@ -266,4 +266,4 @@ Add a license if you intend to publish the project for reuse. Until a license is
 
 ---
 
-**TalentLens AI — Making resume matching more intelligent, relevant, and explainable.**
+**TalentNova AI — Making resume matching more intelligent, relevant, and explainable.**

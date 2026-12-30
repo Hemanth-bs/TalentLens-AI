@@ -35,6 +35,8 @@ const {
     createResume,
     getResumes,
     getResumeById,
+    downloadResume,
+    labelResume,
     updateResume,
     deleteResume
 } = require("../controllers/resumeController");
@@ -87,7 +89,12 @@ router.post(
 
     requireRole("candidate"),
 
-    upload.single("resume"),
+    (req, res, next) => upload.single("resume")(req, res, error => {
+        if (!error) return next();
+        return res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
+            success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Resume file must be 5 MB or smaller." : "Only PDF and DOCX resume files are accepted."
+        });
+    }),
 
     uploadResume
 
@@ -127,6 +134,9 @@ router.get(
 
 );
 
+
+router.get("/:id/file", protect, requireRole("candidate"), downloadResume);
+router.patch("/:id/label", protect, requireRole("candidate"), labelResume);
 
 // GET /api/resumes/:id
 // Get one resume

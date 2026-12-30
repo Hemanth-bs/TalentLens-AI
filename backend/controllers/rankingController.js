@@ -105,7 +105,7 @@ const rankCandidatesForJob = async (req, res) => {
             )
             .populate(
                 "resume",
-                "skills experience education projects certifications matchScore status"
+                "skills experience education projects certifications status"
             )
             .lean();
 
@@ -177,10 +177,11 @@ const rankCandidatesForJob = async (req, res) => {
         const candidates = applications.map(
             (application) => {
 
-                const match = matchMap.get(
+                const storedMatch = matchMap.get(
                     application._id.toString()
                 );
 
+                const match = storedMatch?.matchStatus === "current" && application.analysisStatus === "complete" ? storedMatch : null;
                 const candidate = application.candidate || {};
                 const resume = application.resume || {};
 
@@ -195,7 +196,7 @@ const rankCandidatesForJob = async (req, res) => {
 
                     email:
                         candidate.email ||
-                        "not-provided@talentlens.ai",
+                        "",
 
                     applicationStatus:
                         application.status,
@@ -204,36 +205,34 @@ const rankCandidatesForJob = async (req, res) => {
                         resume._id || null,
 
                     matchStatus:
-                        match?.matchStatus || "stale",
+                        match?.matchStatus || "not evaluated",
 
                     matchScore:
-                        match?.finalScore ??
-                        resume.matchScore ??
-                        0,
+                        match?.finalScore ?? null,
 
                     traditionalScore:
-                        match?.traditionalScore ?? 0,
+                        match?.traditionalScore ?? null,
 
                     requiredSkillsScore:
-                        match?.requiredSkillsScore ?? 0,
+                        match?.requiredSkillsScore ?? null,
 
                     preferredSkillsScore:
-                        match?.preferredSkillsScore ?? 0,
+                        match?.preferredSkillsScore ?? null,
 
                     experienceScore:
-                        match?.experienceScore ?? 0,
+                        match?.experienceScore ?? null,
 
                     educationScore:
-                        match?.educationScore ?? 0,
+                        match?.educationScore ?? null,
 
                     aiScore:
-                        match?.aiScore ?? 0,
+                        match?.aiScore ?? null,
 
                     keywordScore:
-                        match?.keywordScore ?? 0,
+                        match?.keywordScore ?? null,
 
                     semanticScore:
-                        match?.semanticScore ?? 0,
+                        match?.semanticScore ?? null,
 
                     matchedRequiredSkills:
                         match?.matchedRequiredSkills || [],
@@ -257,8 +256,7 @@ const rankCandidatesForJob = async (req, res) => {
 
         candidates.sort(
             (a, b) =>
-                Number(b.matchScore) -
-                Number(a.matchScore)
+                (b.matchScore ?? -1) - (a.matchScore ?? -1)
         );
 
 
@@ -268,7 +266,7 @@ const rankCandidatesForJob = async (req, res) => {
 
         candidates.forEach(
             (candidate, index) => {
-                candidate.rank = index + 1;
+                candidate.rank = candidate.matchScore == null ? null : index + 1;
             }
         );
 

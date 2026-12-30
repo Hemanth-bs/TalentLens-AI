@@ -10,7 +10,7 @@ dns.setServers([
 // Mongoose helps our Node.js application communicate with MongoDB
 const mongoose = require("mongoose");
 
-// Function to connect TalentLens to MongoDB Atlas
+// Function to connect TalentNova to MongoDB Atlas
 const connectDB = async () => {
     try {
         // Connect to MongoDB using the URI stored in .env

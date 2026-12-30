@@ -1,0 +1,33 @@
+name: TalentNova recruitment queue
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: talentnova-recruitment
+  cancel-in-progress: false
+jobs:
+  run-queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 27
+    env:
+      WORKFLOW_BACKEND_URL: ${{ secrets.WORKFLOW_BACKEND_URL }}
+      WORKFLOW_TOKEN: ${{ secrets.WORKFLOW_TOKEN }}
+    steps:
+      - name: Close due jobs and process queued applications
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${WORKFLOW_BACKEND_URL:-}" || -z "${WORKFLOW_TOKEN:-}" ]]; then
+            echo "Workflow secrets are not configured. Skipping."
+            exit 0
+          fi
+          for attempt in $(seq 1 7); do
+            result=$(curl --fail --silent --show-error --max-time 210 -X POST \
+              "${WORKFLOW_BACKEND_URL%/}/api/workflow/tick" \
+              -H "X-Workflow-Token: ${WORKFLOW_TOKEN}")
+            echo "Recruitment queue batch $attempt completed."
+            more=$(jq -r '.data.more // false' <<< "$result")
+            [[ "$more" == "true" ]] || break
+          done

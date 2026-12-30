@@ -11,6 +11,10 @@ const CandidateProfile = require("../models/CandidateProfile");
 const Resume = require("../models/Resume");
 
 const Match = require("../models/Match");
+const mongoose = require("mongoose");
+const { selectedResumeFilter, sendOriginal } = require("../services/resumeLibraryService");
+const { canApply, workflowError, decisionPlan, notification } = require("../services/workflowRules");
+const { expireDueJobs, getProgress, kickWorkflow } = require("../services/recruitmentService");
 
 
 
@@ -23,7 +27,7 @@ const applyForJob = async (req, res) => {
     try {
 
         const {
-            jobId
+            jobId, resumeId
         } = req.body;
 
 
@@ -37,6 +41,11 @@ const applyForJob = async (req, res) => {
 
 
 
+        if (!mongoose.isObjectIdOrHexString(jobId) || !mongoose.isObjectIdOrHexString(resumeId)) {
+            return res.status(400).json({ success: false, code: "RESUME_SELECTION_REQUIRED",
+                message: "Select one of your processed resumes before applying." });
+        }
+
         const job = await JobDescription.findById(jobId);
 
 
@@ -49,6 +58,10 @@ const applyForJob = async (req, res) => {
         }
 
 
+
+        if (!canApply(job)) {
+            return res.status(409).json({ success: false, code: "APPLICATIONS_CLOSED", message: "Applications are no longer open for this job." });
+        }
 
         const existingApplication = await Application.findOne({
             candidate: req.user._id,
@@ -72,47 +85,40 @@ const applyForJob = async (req, res) => {
 
 
 
-        const candidateResume = await Resume.findOne({
-            candidate: req.user._id,
-            status: "processed"
-        }).sort({
-            createdAt: -1
+        let application;
+        // Application submission and job closure serialize on the same job document.
+        // Atlas replica-set transactions ensure no new application slips in after closing.
+        await mongoose.connection.transaction(async session => {
+            const currentJob = await JobDescription.findById(jobId).session(session);
+            if (!canApply(currentJob)) throw workflowError(409, "Applications are no longer open for this job.", "APPLICATIONS_CLOSED");
+            const gate = await JobDescription.updateOne({ _id: currentJob._id, jobStatus: "Open", applicationDeadline: currentJob.applicationDeadline },
+                { $inc: { applicationGateVersion: 1 } }, { session, timestamps: false });
+            if (!gate.matchedCount || !canApply(currentJob)) throw workflowError(409, "Applications are no longer open for this job.", "APPLICATIONS_CLOSED");
+            // Require exactly the resume selected by this candidate. Updating a
+            // private counter in this transaction also serializes with edits/deletion.
+            const candidateResume = await Resume.findOneAndUpdate(selectedResumeFilter(resumeId, req.user._id),
+                { $inc: { applicationVersion: 1 } }, { session, new: true, timestamps: false }).select("_id");
+            if (!candidateResume) throw workflowError(400, "The selected resume is unavailable or not processed. Choose a ready resume from your library.", "RESUME_REQUIRED");
+            [application] = await Application.create([{
+                candidate: req.user._id, job: currentJob._id, candidateProfile: candidateProfile?._id || null,
+                resume: candidateResume._id, status: "Applied", analysisStatus: "pending",
+                notifications: [notification(currentJob, "Applied", "submitted")]
+            }], { session });
         });
-
-
-
-        if (!candidateResume ||
-            typeof candidateResume.resumeText !== "string" ||
-            !candidateResume.resumeText.trim()) {
-            return res.status(400).json({
-                success: false,
-                code: "RESUME_REQUIRED",
-                message: "Please upload and process your resume before applying for a job."
-            });
-        }
-
-        const application = await Application.create({
-            candidate: req.user._id,
-            job: jobId,
-            candidateProfile: candidateProfile
-                ? candidateProfile._id
-                : null,
-            resume: candidateResume._id,
-            status: "Applied"
-        });
-
-
+        kickWorkflow();
 
         res.status(201).json({
             success: true,
             message: "Application submitted successfully.",
-            data: application
+            data: { _id: application._id, job: application.job, resume: application.resume, status: application.status, createdAt: application.createdAt }
         });
 
 
 
     } catch (error) {
 
+        if (error.code === 11000) return res.status(409).json({ success: false, message: "You have already applied for this job." });
+        if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
         console.error(
             "Apply for job error:",
             error.message
@@ -146,7 +152,7 @@ const getMyApplications = async (req, res) => {
             )
             .populate(
                 "resume",
-                "candidateName email skills experience education status"
+                "candidateName email skills experience education status fileName legacyLabel fileSize fileType createdAt"
             )
             .sort({
                 createdAt: -1
@@ -188,6 +194,8 @@ const getHRApplications = async (req, res) => {
 
     try {
 
+        await expireDueJobs(req.user.company);
+        kickWorkflow();
         const jobs = await JobDescription.find({
             company: req.user.company
         }).select("_id");
@@ -215,11 +223,11 @@ const getHRApplications = async (req, res) => {
             )
             .populate(
                 "resume",
-                "candidateName email skills experience education resumeText matchScore status"
+                "candidateName email skills experience education resumeText matchScore status fileName legacyLabel fileSize fileType createdAt"
             )
             .populate(
                 "job",
-                "title company description minimumExperience education responsibilities"
+                "title company description minimumExperience education responsibilities jobStatus recruitmentCompletedAt"
             )
             .sort({
                 createdAt: -1
@@ -288,7 +296,7 @@ const getHRCandidateAnalysis = async (req, res) => {
                 )
                 .populate(
                     "resume",
-                    "candidateName email skills experience education projects certifications resumeText matchScore status"
+                    "candidateName email skills experience education projects certifications resumeText matchScore status fileName legacyLabel fileSize fileType createdAt"
                 )
                 .populate(
                     "job",
@@ -590,12 +598,11 @@ const getCandidateFeedback = async (req, res) => {
             jobId: application.job._id
         });
 
-        if (!match) {
+        if (!match || match.matchStatus !== "current" || application.analysisStatus !== "complete") {
     return res.status(404).json({
         success: false,
         code: "FEEDBACK_PENDING",
-        message:
-            "Your application has not been analyzed yet. AI feedback will be available once HR completes the evaluation."
+        message: application.analysisStatus === "failed" ? "AI feedback is unavailable for this application. HR can review your application manually." : "Your application has not been analyzed yet. AI feedback will be available after the evaluation is complete."
     });
 }
 
@@ -701,8 +708,9 @@ const getHRCandidateRanking = async (req, res) => {
 
 
 
+        await expireDueJobs(req.user.company);
         const job = await JobDescription.findById(jobId).select(
-            "title company description responsibilities location workMode employmentType salary contractPeriod minimumExperience education applicationDeadline jobStatus"
+            "title company description responsibilities location workMode employmentType salary contractPeriod minimumExperience education applicationDeadline jobStatus closedAt closureReason recruitmentCompletedAt"
         );
 
 
@@ -725,6 +733,8 @@ const getHRCandidateRanking = async (req, res) => {
 
 
 
+        kickWorkflow();
+        const workflow = await getProgress(job);
         const applications = await Application.find({
             job: job._id
         })
@@ -738,7 +748,7 @@ const getHRCandidateRanking = async (req, res) => {
             )
             .populate(
                 "resume",
-                "candidateName email skills experience education status matchScore"
+                "candidateName email skills experience education status matchScore fileName legacyLabel fileSize fileType createdAt"
             )
             .sort({
                 createdAt: 1
@@ -776,11 +786,8 @@ const getHRCandidateRanking = async (req, res) => {
 
             .map((application) => {
 
-                const match = matchMap.get(
-                    application._id.toString()
-                );
-
-
+                const storedMatch = matchMap.get(application._id.toString());
+                const match = storedMatch && storedMatch.matchStatus === "current" && application.analysisStatus === "complete" ? storedMatch : null;
 
                 return {
 
@@ -792,6 +799,8 @@ const getHRCandidateRanking = async (req, res) => {
                         status:
                             application.status,
 
+                        analysisStatus: application.analysisStatus || "pending",
+                        interview: application.interview || null,
                         appliedAt:
                             application.createdAt
                     },
@@ -899,34 +908,11 @@ const getHRCandidateRanking = async (req, res) => {
             // ---------------------------------------------
 
             .sort((a, b) => {
-
-                const scoreA = a.match
-                    ? Number(a.match.finalScore || 0)
-                    : 0;
-
-                const scoreB = b.match
-                    ? Number(b.match.finalScore || 0)
-                    : 0;
-
-                return scoreB - scoreA;
-
+                if (a.match && !b.match) return -1;
+                if (!a.match && b.match) return 1;
+                return a.match && b.match ? Number(b.match.finalScore) - Number(a.match.finalScore) : 0;
             })
-
-
-
-            // ---------------------------------------------
-            // ASSIGN RANK
-            // ---------------------------------------------
-
-            .map((candidate, index) => ({
-
-                rank: index + 1,
-
-                ...candidate
-
-            }));
-
-
+            .map((candidate, index) => ({ rank: candidate.match ? index + 1 : null, ...candidate }));
 
         return res.status(200).json({
 
@@ -985,6 +971,7 @@ const getHRCandidateRanking = async (req, res) => {
 
 
 
+                workflow,
                 totalApplicants:
                     ranking.length,
 
@@ -1026,127 +1013,57 @@ const getHRCandidateRanking = async (req, res) => {
 // ---------------------------------------------
 
 const updateApplicationStatus = async (req, res) => {
-
     try {
-
-        const {
-            applicationId
-        } = req.params;
-
-
-
-        const {
-            status
-        } = req.body;
-
-
-
-        const allowedStatuses = [
-            "Applied",
-            "Shortlisted",
-            "Rejected",
-            "Selected"
-        ];
-
-
-
-        if (!status) {
-            return res.status(400).json({
-                success: false,
-                message: "Application status is required."
-            });
-        }
-
-
-
-        if (!allowedStatuses.includes(status)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid application status."
-            });
-        }
-
-
-
-        const application = await Application.findById(
-            applicationId
-        ).populate(
-            "job",
-            "title company"
-        );
-
-
-
-        if (!application) {
-            return res.status(404).json({
-                success: false,
-                message: "Application not found."
-            });
-        }
-
-
-
-        if (
-            !application.job ||
-            application.job.company !== req.user.company
-        ) {
-            return res.status(403).json({
-                success: false,
-                message:
-                    "You are not authorized to update this application."
-            });
-        }
-
-
-
-        application.status = status;
-
-
-
-        await application.save();
-
-
-
-        return res.status(200).json({
-
-            success: true,
-
-            message:
-                "Application status updated successfully.",
-
-            data: application
-
+        let changed = false;
+        await mongoose.connection.transaction(async session => {
+            const application = await Application.findById(req.params.applicationId).session(session);
+            if (!application) throw workflowError(404, "Application not found.");
+            const job = await JobDescription.findOne({ _id: application.job, company: req.user.company }).session(session);
+            if (!req.user.company || !job) throw workflowError(403, "You are not authorized to update this application.");
+            const progress = await getProgress(job, session);
+            const plan = decisionPlan(application, job, req.body, progress);
+            if (!plan) return;
+            const gate = await JobDescription.updateOne({ _id: job._id, jobStatus: "Closed", recruitmentCompletedAt: null },
+                { $inc: { applicationGateVersion: 1 } }, { session, timestamps: false });
+            if (!gate.matchedCount) throw workflowError(409, "Recruitment has already been completed.");
+            const record = { status: plan.status, decidedBy: req.user._id, decisionAt: new Date(), manualReviewReason: plan.manualReviewReason };
+            record.interview = plan.interview;
+            const result = await Application.updateOne({ _id: application._id, status: application.status, updatedAt: application.updatedAt },
+                { $set: record, $push: { notifications: notification(job, plan.status, plan.type, plan.interview) } },
+                { session, runValidators: true });
+            if (!result.matchedCount) throw workflowError(409, "Application changed. Refresh and try again.");
+            changed = true;
         });
-
-
-
+        if (changed) kickWorkflow();
+        return res.json({ success: true, message: changed ? "Decision saved. Candidate notification created." : "No changes to application status." });
     } catch (error) {
-
-        console.error(
-            "Update application status error:",
-            error.message
-        );
-
-        return res.status(500).json({
-
-            success: false,
-
-            message:
-                "Failed to update application status."
-
+        return res.status(error.status || (error.name === "CastError" ? 400 : 500)).json({
+            success: false, code: error.code, message: error.status ? error.message : "Failed to update application status."
         });
-
     }
-
 };
-
-
 
 // ---------------------------------------------
 // EXPORT CONTROLLERS
 // ---------------------------------------------
 
+// HR can download the exact submitted file only for an application to their own company.
+async function downloadApplicationResume(req, res) {
+    try {
+        if (!req.user.company) return res.status(403).json({ success: false, message: "Company access required." });
+        const application = await Application.findById(req.params.applicationId).select("job candidate resume");
+        if (!application || !(await JobDescription.exists({ _id: application.job, company: req.user.company }))) {
+            return res.status(404).json({ success: false, message: "Application not found." });
+        }
+        const doc = await Resume.findOne({ _id: application.resume, candidate: application.candidate }).select("+originalFile");
+        return sendOriginal(res, doc);
+    } catch (error) {
+        return res.status(error.name === "CastError" ? 400 : 500).json({ success: false, message: "Could not download the submitted resume." });
+    }
+}
+
 module.exports = {
+    downloadApplicationResume,
 
     applyForJob,
 

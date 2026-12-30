@@ -25,7 +25,7 @@ const fileFilter = (req, file, cb) => {
         file.originalname.toLowerCase();
 
     const isPDF =
-        file.mimetype === "application/pdf" &&
+        ["application/pdf", "application/octet-stream"].includes(file.mimetype) &&
         fileName.endsWith(".pdf");
 
     const isDOCX =

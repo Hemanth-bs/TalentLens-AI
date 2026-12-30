@@ -32,6 +32,9 @@ const app = express();
 
 const matchingRoutes = require("./routes/matchingRoutes");
 const rankingRoutes = require("./routes/rankingRoutes");
+const workflowRoutes = require("./routes/workflowRoutes");
+const { startWorkflow } = require("./services/recruitmentService");
+const { startResumeIndexWorker } = require("./services/resumeLibraryService");
 
 // Server port
 const PORT = process.env.PORT || 5000;
@@ -92,7 +95,7 @@ app.get("/health", (req, res) => {
 
     res.json({
         success: true,
-        service: "TalentLens AI Backend",
+        service: "TalentNova AI Backend",
         status: "healthy"
     });
 
@@ -121,6 +124,7 @@ app.use(
 app.use("/api/matches", matchingRoutes);
 
 app.use("/api/rankings", rankingRoutes);
+app.use("/api/workflow", workflowRoutes);
 
 app.use("/api/auth", authRoutes);
 
@@ -133,7 +137,7 @@ app.get("/", async (req, res) => {
         if (process.env.ENABLE_DEV_DASHBOARD !== "true") {
         return res.json({
             success: true,
-            service: "TalentLens AI Backend",
+            service: "TalentNova AI Backend",
             status: "running"
         });
     }
@@ -179,7 +183,7 @@ app.get("/", async (req, res) => {
 <meta name="viewport"
       content="width=device-width, initial-scale=1.0">
 
-<title>TalentLens AI - Backend</title>
+<title>TalentNova AI - Backend</title>
 
 <style>
 
@@ -344,7 +348,7 @@ body {
 
 <div class="header">
 
-    <h1>TalentLens AI</h1>
+    <h1>TalentNova AI</h1>
 
     <p>Backend Development Output</p>
 
@@ -640,7 +644,7 @@ ${
 
 <div class="section">
 
-<h2>🚀 TalentLens AI Development Status</h2>
+<h2>🚀 TalentNova AI Development Status</h2>
 
 
 <div class="grid">
@@ -743,7 +747,7 @@ ${
 
 <div class="footer">
 
-    TalentLens AI • Backend Development Environment
+    TalentNova AI • Backend Development Environment
 
 </div>
 
@@ -782,11 +786,13 @@ const startServer = async () => {
     try {
 
         await connectDB();
+        startWorkflow();
+        startResumeIndexWorker();
 
         app.listen(PORT, () => {
 
             console.log(
-                `TalentLens AI Backend running on port ${PORT}`
+                `TalentNova AI Backend running on port ${PORT}`
             );
 
             // Helps debug CORS problems in the hosting logs

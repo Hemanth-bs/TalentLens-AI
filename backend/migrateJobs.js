@@ -99,7 +99,7 @@ const migrateJobs = async () => {
         // UPDATE EXISTING JOBS
         // ---------------------------------------------
         // Existing jobs were already active in the
-        // previous TalentLens system.
+        // previous TalentNova system.
         //
         // Therefore:
         //

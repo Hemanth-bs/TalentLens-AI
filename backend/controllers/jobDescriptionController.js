@@ -4,6 +4,9 @@
 
 const JobDescription = require("../models/JobDescription");
 const Match = require("../models/Match");
+const Application = require("../models/Application");
+const { parseDeadline, canApply, deadlinePassed, jobTransition, workflowError } = require("../services/workflowRules");
+const { expireDueJobs, getCompanyProgress, kickWorkflow } = require("../services/recruitmentService");
 
 const {
     indexDocument
@@ -44,24 +47,7 @@ const normalizeStringArray = (value) => {
 // HELPER: VALIDATE APPLICATION DEADLINE
 // =====================================================
 
-const parseApplicationDeadline = (applicationDeadline) => {
-
-    if (
-        applicationDeadline === undefined ||
-        applicationDeadline === null ||
-        applicationDeadline === ""
-    ) {
-        return null;
-    }
-
-    const deadline = new Date(applicationDeadline);
-
-    if (Number.isNaN(deadline.getTime())) {
-        return "INVALID_DATE";
-    }
-
-    return deadline;
-};
+const parseApplicationDeadline = parseDeadline;
 
 
 // =====================================================
@@ -181,7 +167,7 @@ const createJobDescription = async (req, res) => {
         const finalJobStatus =
             jobStatus || "Draft";
 
-        if (!allowedJobStatuses.includes(finalJobStatus)) {
+        if (!allowedJobStatuses.includes(finalJobStatus) || finalJobStatus === "Closed") {
             return res.status(400).json({
                 success: false,
                 message: "Invalid job status."
@@ -192,6 +178,10 @@ const createJobDescription = async (req, res) => {
         // ---------------------------------------------
         // CREATE JOB
         // ---------------------------------------------
+
+        if (finalJobStatus === "Open" && (!parsedDeadline || parsedDeadline <= new Date())) {
+            return res.status(400).json({ success: false, message: "Set a future application deadline before opening applications." });
+        }
 
         const job = await JobDescription.create({
 
@@ -367,7 +357,7 @@ const getJobDescriptions = async (req, res) => {
                 success: true,
                 message:
                     "Candidate jobs fetched successfully.",
-                data: jobs
+                data: jobs.filter(job => canApply(job))
             });
         }
 
@@ -389,6 +379,8 @@ const getJobDescriptions = async (req, res) => {
                 });
             }
 
+            await expireDueJobs(company);
+            kickWorkflow();
             const jobs =
                 await JobDescription
                     .find({
@@ -402,7 +394,7 @@ const getJobDescriptions = async (req, res) => {
                 success: true,
                 message:
                     "HR job descriptions fetched successfully.",
-                data: jobs
+                data: await getCompanyProgress(jobs)
             });
         }
 
@@ -459,7 +451,7 @@ const getCandidateJobs = async (req, res) => {
             success: true,
             message:
                 "Candidate jobs fetched successfully.",
-            data: jobs
+            data: jobs.filter(job => canApply(job))
         });
 
     } catch (error) {
@@ -514,7 +506,7 @@ const getJobDescriptionById = async (req, res) => {
 
         if (req.user.role === "candidate") {
 
-            if (job.jobStatus !== "Open") {
+            if (!canApply(job)) {
                 return res.status(404).json({
                     success: false,
                     message:
@@ -650,6 +642,11 @@ const updateJobDescription = async (req, res) => {
             });
         }
 
+
+        await expireDueJobs(company);
+        const existing = await JobDescription.findOne({ _id: jobId, company });
+        if (!existing) return res.status(404).json({ success: false, message: "Job not found or access denied." });
+        if (existing.jobStatus === "Closed") return res.status(409).json({ success: false, message: "Closed job requirements are locked for a fair evaluation." });
 
         // ---------------------------------------------
         // READ REQUEST BODY
@@ -967,26 +964,12 @@ const updateJobDescription = async (req, res) => {
         // JOB STATUS
         // ---------------------------------------------
 
-        if (jobStatus !== undefined) {
-
-            const allowedJobStatuses = [
-                "Draft",
-                "Open",
-                "Closed"
-            ];
-
-            if (!allowedJobStatuses.includes(jobStatus)) {
-                return res.status(400).json({
-                    success: false,
-                    message:
-                        "Invalid job status."
-                });
-            }
-
-            updateData.jobStatus =
-                jobStatus;
+        if (jobStatus !== undefined && jobStatus !== existing.jobStatus) {
+            return res.status(409).json({ success: false, message: "Use the job's publish, pause, resume or close action to change application status." });
         }
-
+        if (existing.jobStatus === "Open" && !canApply({ jobStatus: "Open", applicationDeadline: updateData.applicationDeadline !== undefined ? updateData.applicationDeadline : existing.applicationDeadline })) {
+            return res.status(400).json({ success: false, message: "Open jobs require a future application deadline." });
+        }
 
         // ---------------------------------------------
         // FIND AND UPDATE OWN JOB
@@ -997,7 +980,9 @@ const updateJobDescription = async (req, res) => {
 
                 {
                     _id: jobId,
-                    company: company
+                    company: company,
+                    jobStatus: existing.jobStatus,
+                    updatedAt: existing.updatedAt
                 },
 
                 updateData,
@@ -1132,100 +1117,26 @@ const updateJobDescription = async (req, res) => {
 // =====================================================
 
 const updateJobStatus = async (req, res) => {
-
     try {
-
-        const jobId =
-            req.params.id;
-
-        const company =
-            getHRCompany(req);
-
-        if (!company) {
-            return res.status(400).json({
-                success: false,
-                message:
-                    "HR company information is required."
-            });
+        const company = getHRCompany(req);
+        if (!company) throw workflowError(403, "HR company information is required.");
+        await expireDueJobs(company);
+        const job = await JobDescription.findOne({ _id: req.params.id, company });
+        if (!job) throw workflowError(404, "Job not found or access denied.");
+        const changes = jobTransition(job, req.body.jobStatus);
+        if (Object.keys(changes).length) {
+            const result = await JobDescription.findOneAndUpdate({
+                _id: job._id, company, jobStatus: job.jobStatus, applicationDeadline: job.applicationDeadline
+            }, { $set: changes }, { new: true, runValidators: true });
+            if (!result) throw workflowError(409, "Job changed. Refresh and try again.");
         }
-
-
-        const {
-            jobStatus
-        } = req.body;
-
-
-        const allowedStatuses = [
-            "Draft",
-            "Open",
-            "Closed"
-        ];
-
-        if (!allowedStatuses.includes(jobStatus)) {
-            return res.status(400).json({
-                success: false,
-                message:
-                    "Invalid job status."
-            });
-        }
-
-
-        const job =
-            await JobDescription.findOneAndUpdate(
-
-                {
-                    _id: jobId,
-                    company: company
-                },
-
-                {
-                    jobStatus:
-                        jobStatus
-                },
-
-                {
-                    new: true,
-                    runValidators: true
-                }
-            );
-
-
-        if (!job) {
-            return res.status(404).json({
-                success: false,
-                message:
-                    "Job not found or access denied."
-            });
-        }
-
-
-        return res.status(200).json({
-            success: true,
-            message:
-                "Job status updated successfully.",
-            data: {
-                jobId:
-                    job._id,
-                jobStatus:
-                    job.jobStatus
-            }
-        });
-
+        if (req.body.jobStatus === "Closed") kickWorkflow();
+        return res.json({ success: true, message: req.body.jobStatus === "Closed" ?
+            "Applications closed. AI analysis has been queued." : "Job status updated successfully." });
     } catch (error) {
-
-        console.error(
-            "Update job status error:",
-            error.message
-        );
-
-        return res.status(500).json({
-            success: false,
-            message:
-                "Failed to update job status."
-        });
+        return res.status(error.status || (error.name === "CastError" ? 400 : 500)).json({ success: false, message: error.status ? error.message : "Failed to update job status." });
     }
 };
-
 
 // =====================================================
 // DELETE JOB DESCRIPTION
@@ -1247,16 +1158,13 @@ const deleteJobDescription = async (req, res) => {
         }
 
 
-        const deletedJob =
-            await JobDescription.findOneAndDelete({
-
-                _id:
-                    req.params.id,
-
-                company:
-                    company
-            });
-
+        // Delete only a job that cannot receive new applications, and never erase applicants/decisions.
+        const job = await JobDescription.findOne({ _id: req.params.id, company });
+        if (!job) return res.status(404).json({ success: false, message: "Job not found or access denied." });
+        if (job.jobStatus === "Open" || await Application.exists({ job: job._id })) {
+            return res.status(409).json({ success: false, message: "Jobs with applicants cannot be deleted. Pause or close applications instead." });
+        }
+        const deletedJob = await JobDescription.findOneAndDelete({ _id: job._id, company, jobStatus: job.jobStatus });
 
         if (!deletedJob) {
             return res.status(404).json({

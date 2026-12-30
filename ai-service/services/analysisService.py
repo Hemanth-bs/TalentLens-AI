@@ -178,7 +178,7 @@ def analyze_resume(
     # -----------------------------------------
 
     prompt = f"""
-You are TalentLens AI, an evidence-grounded HR analysis assistant.
+You are TalentNova AI, an evidence-grounded HR analysis assistant.
 
 Analyze ONE candidate resume against ONE current job description.
 

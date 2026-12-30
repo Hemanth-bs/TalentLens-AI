@@ -127,7 +127,7 @@ app.get("/", async (req, res) => {
 <meta name="viewport"
       content="width=device-width, initial-scale=1.0">
 
-<title>TalentLens AI - Backend</title>
+<title>TalentNova AI - Backend</title>
 
 <style>
 
@@ -292,7 +292,7 @@ body {
 
 <div class="header">
 
-    <h1>TalentLens AI</h1>
+    <h1>TalentNova AI</h1>
 
     <p>Backend Development Output</p>
 
@@ -588,7 +588,7 @@ ${
 
 <div class="section">
 
-<h2>🚀 TalentLens AI Development Status</h2>
+<h2>🚀 TalentNova AI Development Status</h2>
 
 
 <div class="grid">
@@ -691,7 +691,7 @@ ${
 
 <div class="footer">
 
-    TalentLens AI • Backend Development Environment
+    TalentNova AI • Backend Development Environment
 
 </div>
 
@@ -734,7 +734,7 @@ const startServer = async () => {
         app.listen(PORT, () => {
 
             console.log(
-                `TalentLens AI Backend running on http://localhost:${PORT}`
+                `TalentNova AI Backend running on http://localhost:${PORT}`
             );
 
         });

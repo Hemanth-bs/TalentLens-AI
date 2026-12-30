@@ -1,16 +1,19 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { JobWorkflowCard, WorkflowProgress, DecisionControl, NotificationCenter, InterviewDetails, AnalysisStatus } from "./RecruitmentWorkflow.jsx";
 import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
 import "./TalentLensTheme.css";
+import { ThemeProvider, ThemeToggle, AppearanceSettings, useTalentNovaTheme } from "./Theme.jsx";
+import { ResumeLibrary, ApplicationResumeDialog, SubmittedResume, resumeName, originalAvailable } from "./ResumeLibrary.jsx";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const jobInputStyle = {
   width: "100%",
   boxSizing: "border-box",
   padding: "10px 12px",
-  border: "1px solid #d0d5dd",
+  border: "1px solid var(--tn-border-strong, #d0d5dd)",
   borderRadius: "9px",
-  background: "#ffffff",
-  color: "#101828",
+  background: "var(--tn-surface, #ffffff)",
+  color: "var(--tn-fg, #101828)",
   fontSize: "13px",
   outline: "none"
 };
@@ -32,18 +35,18 @@ function renderAiAnalysis(analysis) {
   if (!analysis) return null;
 
   if (typeof analysis === "string") {
-    return <p style={{ margin: 0, lineHeight: 1.7, color: "#475569" }}>{analysis}</p>;
+    return <p style={{ margin: 0, lineHeight: 1.7, color: "var(--tn-text-secondary, #475569)" }}>{analysis}</p>;
   }
 
   if (typeof analysis !== "object") {
-    return <p style={{ margin: 0, lineHeight: 1.7, color: "#475569" }}>{String(analysis)}</p>;
+    return <p style={{ margin: 0, lineHeight: 1.7, color: "var(--tn-text-secondary, #475569)" }}>{String(analysis)}</p>;
   }
 
   const renderValue = (value) => {
     if (Array.isArray(value)) {
       if (!value.length) return <span>None identified.</span>;
       return (
-        <ul style={{ margin: "8px 0 0 20px", padding: 0, color: "#475569", lineHeight: 1.7 }}>
+        <ul style={{ margin: "8px 0 0 20px", padding: 0, color: "var(--tn-text-secondary, #475569)", lineHeight: 1.7 }}>
           {value.map((item, index) => (
             <li key={index}>
               {typeof item === "object" && item !== null
@@ -62,7 +65,7 @@ function renderAiAnalysis(analysis) {
 
     if (value && typeof value === "object") {
       return (
-        <div style={{ marginTop: "8px", display: "grid", gap: "6px", color: "#475569", lineHeight: 1.7 }}>
+        <div style={{ marginTop: "8px", display: "grid", gap: "6px", color: "var(--tn-text-secondary, #475569)", lineHeight: 1.7 }}>
           {Object.entries(value).map(([key, val]) => (
             <div key={key}>
               <strong>{formatAiAnalysisLabel(key)}:</strong> {Array.isArray(val) ? val.join(", ") : String(val)}
@@ -72,7 +75,7 @@ function renderAiAnalysis(analysis) {
       );
     }
 
-    return <p style={{ margin: "8px 0 0", lineHeight: 1.7, color: "#475569" }}>{String(value ?? "None identified.")}</p>;
+    return <p style={{ margin: "8px 0 0", lineHeight: 1.7, color: "var(--tn-text-secondary, #475569)" }}>{String(value ?? "None identified.")}</p>;
   };
 
   const preferredOrder = [
@@ -146,6 +149,7 @@ function TalentLensPipeline({ applications, loading, error }) {
 }
 
 function AppContent() {
+  const { theme } = useTalentNovaTheme();
   // ---------------------------------------------
   // AUTHENTICATION STATE
   // ---------------------------------------------
@@ -393,6 +397,7 @@ function AppContent() {
   const [rankingLoading, setRankingLoading] = useState(false);
   const [rankingError, setRankingError] = useState("");
   const [rankingData, setRankingData] = useState(null);
+  const rankingRequest = useRef(0);
 
   const [analysisApplicationId, setAnalysisApplicationId] = useState("");
   const [analysisLoading, setAnalysisLoading] = useState(false);
@@ -404,10 +409,16 @@ function AppContent() {
   const [deletingJobId, setDeletingJobId] = useState("");
 
   const [candidateFeedback, setCandidateFeedback] = useState({});
-  const [feedbackLoadingId, setFeedbackLoadingId] = useState("");
+  const [feedbackLoading, setFeedbackLoading] = useState({});
   const [candidateResumes, setCandidateResumes] = useState([]);
   const [candidateResumesLoading, setCandidateResumesLoading] = useState(false);
   const [candidateResumesError, setCandidateResumesError] = useState("");
+  const [resumeUploadIssues, setResumeUploadIssues] = useState([]);
+  const [resumeUploadLabel, setResumeUploadLabel] = useState("");
+  const [retryingResumeIds, setRetryingResumeIds] = useState([]);
+  const resumeRetryBusy = useRef(new Set());
+  const resumeListRequest = useRef(0);
+  const resumeUploadBusy = useRef(false);
 
   // ---------------------------------------------
   // RESUME STATE
@@ -418,7 +429,7 @@ function AppContent() {
 
   const [resumeId, setResumeId] = useState(null);
   const [resume, setResume] = useState(null);
-  const [showLatestProcessedResume, setShowLatestProcessedResume] = useState(false);
+
 
   const [analyzing, setAnalyzing] = useState(false);
 
@@ -426,12 +437,12 @@ function AppContent() {
   // HR APPLICATIONS
   // ---------------------------------------------
 
-  const loadHRApplications = async () => {
+  const loadHRApplications = async (quiet = false) => {
     const token = localStorage.getItem("talentlens_token");
     if (!token || user?.role !== "hr") return;
 
-    setHrApplicationsLoading(true);
-    setHrApplicationsError("");
+    if (!quiet) setHrApplicationsLoading(true);
+    if (!quiet) setHrApplicationsError("");
 
     try {
       const response = await fetch(`${API_BASE}/api/applications/hr`, {
@@ -446,7 +457,7 @@ function AppContent() {
       console.error("HR applications load error:", error);
       setHrApplicationsError(error.message || "Failed to load HR applications.");
     } finally {
-      setHrApplicationsLoading(false);
+      if (!quiet) setHrApplicationsLoading(false);
     }
   };
 
@@ -458,6 +469,7 @@ function AppContent() {
     const token = localStorage.getItem("talentlens_token");
     if (!token || !jobId) return;
 
+    if (jobStatus === "Closed" && !window.confirm("Close applications permanently and start automatic analysis? No new applications will be accepted.")) return;
     setStatusUpdatingId(jobId);
     setMessage("");
     setError("");
@@ -477,7 +489,7 @@ function AppContent() {
       }
       setMessage(result?.message || "Job status updated successfully.");
       await loadHRJobs();
-      await loadCandidateJobs();
+      await loadHRApplications();
     } catch (error) {
       console.error("Job status update error:", error);
       setError(error.message || "Failed to update job status.");
@@ -489,6 +501,26 @@ function AppContent() {
   // ---------------------------------------------
   // HR DELETE JOB
   // ---------------------------------------------
+
+  const handleWorkflowAction = async (jobId, action) => {
+    if (action === "complete" && !window.confirm("Complete recruitment? All decisions will be locked.")) return;
+    setStatusUpdatingId(jobId);
+    setError(""); setMessage("");
+    try {
+      const response = await fetch(`${API_BASE}/api/workflow/jobs/${jobId}/${action}`, {
+        method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("talentlens_token")}` }
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Workflow action failed.");
+      setMessage(result.message); await loadHRJobs(); await loadHRApplications();
+      if (rankingJobId === jobId) await loadRanking(jobId);
+    } catch (e) { setError(e.message); }
+    finally { setStatusUpdatingId(""); }
+  };
+  const openRankings = (jobId) => {
+    setRankingJobId(jobId); setRankingData(null); setActiveSection("Rankings");
+    loadRanking(jobId);
+  };
 
   const handleDeleteJob = async (job) => {
     if (!job?._id) return;
@@ -536,6 +568,10 @@ function AppContent() {
       return;
     }
 
+    if (application && (application.status || "Applied") !== "Applied") {
+      setError("This application has already been reviewed. View the saved analysis instead.");
+      return;
+    }
     const resumeId = application?.resume?._id || application?.resume;
     if (!resumeId) {
       setError("This applicant does not have a processed resume linked to the application.");
@@ -566,6 +602,7 @@ function AppContent() {
       setMatchResult(result?.data || null);
       setMessage(result?.message || "Candidate matched successfully.");
       await loadHRApplications();
+      await loadHRJobs();
     } catch (error) {
       console.error("AI matching error:", error);
       setError(error.message || "AI matching failed.");
@@ -578,15 +615,16 @@ function AppContent() {
   // HR RANKING
   // ---------------------------------------------
 
-  const loadRanking = async (jobId = rankingJobId) => {
+  const loadRanking = async (jobId = rankingJobId, quiet = false) => {
     const token = localStorage.getItem("talentlens_token");
     if (!jobId) {
       setRankingError("Select a job to view ranking.");
       return;
     }
 
-    setRankingLoading(true);
-    setRankingError("");
+    const requestId = ++rankingRequest.current;
+    if (!quiet) setRankingLoading(true);
+    if (!quiet) setRankingError("");
 
     try {
       const response = await fetch(
@@ -597,13 +635,12 @@ function AppContent() {
       if (!response.ok) {
         throw new Error(result?.message || "Failed to load ranking.");
       }
-      setRankingData(result?.data || null);
+      if (requestId === rankingRequest.current) { setRankingData(result?.data || null); setRankingError(""); }
     } catch (error) {
       console.error("Ranking load error:", error);
-      setRankingError(error.message || "Failed to load ranking.");
-      setRankingData(null);
+      if (requestId === rankingRequest.current && !quiet) { setRankingError(error.message || "Failed to load ranking."); setRankingData(null); }
     } finally {
-      setRankingLoading(false);
+      if (requestId === rankingRequest.current) setRankingLoading(false);
     }
   };
 
@@ -644,7 +681,7 @@ function AppContent() {
   // HR APPLICATION STATUS
   // ---------------------------------------------
 
-  const handleApplicationStatusChange = async (applicationId, status) => {
+  const handleApplicationStatusChange = async (applicationId, status, interview, manualReviewReason) => {
     const token = localStorage.getItem("talentlens_token");
     setStatusUpdatingId(applicationId);
     setMessage("");
@@ -659,7 +696,7 @@ function AppContent() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`
           },
-          body: JSON.stringify({ status })
+          body: JSON.stringify({ status, interview, manualReviewReason })
         }
       );
       const result = await response.json();
@@ -668,11 +705,13 @@ function AppContent() {
       }
       setMessage(result?.message || "Application status updated successfully.");
       await loadHRApplications();
-      await loadCandidateApplications();
-      if (rankingData?.job?.id) await loadRanking(rankingData.job.id);
+      await loadHRJobs();
+      if (rankingJobId) await loadRanking(rankingJobId);
+      return true;
     } catch (error) {
       console.error("Application status update error:", error);
       setError(error.message || "Failed to update application status.");
+      return error.message || "Failed to update application status.";
     } finally {
       setStatusUpdatingId("");
     }
@@ -687,7 +726,7 @@ function AppContent() {
 
   if (!applicationId) return;
 
-  setFeedbackLoadingId(applicationId);
+  setFeedbackLoading((current) => ({ ...current, [applicationId]: true }));
   setError("");
   setApplicationNotice(null);
 
@@ -743,7 +782,7 @@ function AppContent() {
     });
 
   } finally {
-    setFeedbackLoadingId("");
+    setFeedbackLoading((current) => ({ ...current, [applicationId]: false }));
   }
 };
 
@@ -751,34 +790,25 @@ function AppContent() {
   // CANDIDATE RESUME LIST / E2E
   // ---------------------------------------------
 
-  const loadCandidateResumes = async () => {
+  const loadCandidateResumes = async (quiet = false) => {
     const token = localStorage.getItem("talentlens_token");
-    if (!token || user?.role !== "candidate") return;
-
-    setCandidateResumesLoading(true);
-    setCandidateResumesError("");
-
+    if (!token || user?.role !== "candidate") return null;
+    const request = ++resumeListRequest.current;
+    if (!quiet) { setCandidateResumesLoading(true); setCandidateResumesError(""); }
     try {
-      const response = await fetch(`${API_BASE}/api/resumes`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result?.message || "Failed to load resumes.");
-      }
-      const resumes = Array.isArray(result?.data) ? result.data : [];
-      setCandidateResumes(resumes);
-      if (resumes.length > 0 && !resumeId) {
-        setResumeId(resumes[0]._id);
-        setResume(resumes[0]);
+      const response = await fetch(`${API_BASE}/api/resumes`, { headers: { Authorization: `Bearer ${token}` } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || "Failed to load saved resumes.");
+      const resumes = Array.isArray(result.data) ? result.data : [];
+      if (localStorage.getItem("talentlens_token") === token && request === resumeListRequest.current) {
+        setCandidateResumes(resumes); setCandidateResumesError("");
       }
       return resumes;
-    } catch (error) {
-      console.error("Resume list error:", error);
-      setCandidateResumesError(error.message || "Failed to load resumes.");
+    } catch (e) {
+      if (localStorage.getItem("talentlens_token") === token && request === resumeListRequest.current) setCandidateResumesError(e.message || "Could not load saved resumes.");
       return null;
     } finally {
-      setCandidateResumesLoading(false);
+      if (localStorage.getItem("talentlens_token") === token && request === resumeListRequest.current) setCandidateResumesLoading(false);
     }
   };
 
@@ -804,6 +834,8 @@ useEffect(() => {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [applicationConfirmJob, setApplicationConfirmJob] = useState(null);
+  const [applicationSubmitError, setApplicationSubmitError] = useState("");
+  const [applying, setApplying] = useState(false);
   const [applicationNotice, setApplicationNotice] = useState(null);
 
   // ---------------------------------------------
@@ -811,7 +843,7 @@ useEffect(() => {
   // ---------------------------------------------
 
   const handleUploadResume = () => {
-    document.getElementById("resume-upload-input").click();
+    document.getElementById("resume-upload-input")?.click();
   };
 
   // ---------------------------------------------
@@ -819,157 +851,129 @@ useEffect(() => {
   // ---------------------------------------------
 
   const handleFileSelected = async (event) => {
-    const file = event.target.files[0];
-
-    if (!file) {
-      return;
-    }
-
-    setSelectedFile(file);
-    setUploading(true);
-    setMessage("");
-    setError("");
-
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    const token = localStorage.getItem("talentlens_token");
+    if (!files.length || !token || resumeUploadBusy.current) return;
+    resumeUploadBusy.current = true;
+    setUploading(true); setSelectedFile(files[0]); setMessage(""); setError("");
+    setApplicationNotice(null); setResumeUploadIssues([]);
+    let ready = 0;
+    const issues = [];
     try {
-      const formData = new FormData();
-
-      // Backend expects "resume"
-      formData.append("resume", file);
-
-      const response = await fetch(
-        `${API_BASE}/api/resumes/upload`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("talentlens_token")}`
-          },
-          body: formData
+      for (let i = 0; i < files.length; i++) {
+        if (localStorage.getItem("talentlens_token") !== token) break;
+        const file = files[i];
+        setResumeUploadLabel(`Saving ${i+1}/${files.length}: ${file.name}`);
+        if (!/\.(pdf|docx)$/i.test(file.name) || file.size > 5 * 1024 * 1024 || !file.size) {
+          issues.push(`${file.name}: Choose a PDF or DOCX up to 5 MB.`); continue;
         }
-      );
-
-      const result = await response.json();
-
-      console.log("Resume upload response:", result);
-
-      if (!response.ok) {
-        throw new Error(
-          result.message || "Resume upload failed"
-        );
+        try {
+          const formData = new FormData(); formData.append("resume", file);
+          const response = await fetch(`${API_BASE}/api/resumes/upload`, {
+            method: "POST", headers: { Authorization: `Bearer ${token}` }, body: formData
+          });
+          const result = await response.json().catch(()=>({}));
+          if (!response.ok) throw new Error(result.message || `Upload returned HTTP ${response.status}.`);
+          if (!result.data?.fileName || result.data?.hasOriginalFile !== true || Number(result.data?.fileSize) !== file.size) {
+            throw new Error("The server did not confirm saving the original file. Check that your updated backend is running and your frontend API URL points to it, then refresh the library before retrying.");
+          }
+          if (result.data?.status === "processed") {
+            ready++;
+            if (localStorage.getItem("talentlens_token") === token) { setResumeId(result.data._id || result.data.resumeId); setResume(result.data); }
+          } else {
+            issues.push(`${file.name}: ${result.data?.processingError || result.message || "Saved; processing did not complete."}`);
+          }
+        } catch (e) { issues.push(`${file.name}: ${e.message || "Could not save the resume."}`); }
+        if (localStorage.getItem("talentlens_token") === token) setResumeUploadIssues([...issues]);
       }
-
-      // ---------------------------------------------
-      // SAVE RESUME ID
-      // ---------------------------------------------
-
-      const uploadedResumeId =
-        result?.data?.resumeId ||
-        result?.data?._id ||
-        result?.resumeId ||
-        result?._id;
-
-      if (uploadedResumeId) {
-        setResumeId(uploadedResumeId);
+      if (localStorage.getItem("talentlens_token") === token) {
+        await loadCandidateResumes();
+        if (ready) setApplicationNotice({ type:"success", message: `${ready} resume${ready===1?"":"s"} saved and ready to apply.` });
+        else if (issues.length) setApplicationNotice({ type:"error", message:"Resume upload or processing needs attention. See the details in your resume library." });
       }
-
-      if (result?.data) {
-        setResume(result.data);
-      }
-
-      setShowLatestProcessedResume(true);
-
-      setMessage(
-        "Resume uploaded, analyzed and indexed successfully!"
-      );
-      await loadCandidateResumes();
-
-    } catch (error) {
-
-      console.error(
-        "Resume upload error:",
-        error
-      );
-
-      setError(
-        error.message || "Failed to upload resume"
-      );
-
     } finally {
-
-      setUploading(false);
-
-      event.target.value = "";
+      resumeUploadBusy.current = false;
+      setUploading(false); setSelectedFile(null); setResumeUploadLabel("");
     }
   };
 
-  // ---------------------------------------------
-  // ANALYZE RESUME
-  // ---------------------------------------------
-
-  const handleAnalyzeResume = async () => {
-
-    if (!resumeId) {
-      setError(
-        "Please upload a resume first."
-      );
-      return;
-    }
-
-    setAnalyzing(true);
-    setMessage("");
-    setError("");
-
+  const handleAnalyzeResume = async (id) => {
+    const target = typeof id === "string" ? id : resumeId;
+    const token = localStorage.getItem("talentlens_token");
+    if (!token || !target || resumeRetryBusy.current.has(target)) return;
+    resumeRetryBusy.current.add(target); setRetryingResumeIds([...resumeRetryBusy.current]); setAnalyzing(true); setResumeUploadIssues([]); setApplicationNotice(null);
     try {
-
-      const response = await fetch(
-        `${API_BASE}/api/resumes/${resumeId}/analyze`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("talentlens_token")}`
-          }
-        }
-      );
-
-      const result = await response.json();
-
-      console.log(
-        "Resume analysis response:",
-        result
-      );
-
-      if (!response.ok) {
-        throw new Error(
-          result.message ||
-          "Resume analysis failed"
-        );
+      const response = await fetch(`${API_BASE}/api/resumes/${target}/analyze`, {
+        method:"POST", headers:{Authorization:`Bearer ${token}`}
+      });
+      const result = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(result.message || "Processing retry failed.");
+      if (localStorage.getItem("talentlens_token") === token) {
+        if (result.data?.status === "processed") setApplicationNotice({type:"success",message:"Resume ready to apply."});
+        else setResumeUploadIssues([result.data?.processingError || result.message || "Processing failed."]);
       }
-
-      if (result?.data) {
-        setResume(result.data);
-      }
-
-      setMessage(
-        "Resume analyzed successfully!"
-      );
-      await loadCandidateResumes();
-
-      setActiveSection("Resume");
-
-    } catch (error) {
-
-      console.error(
-        "Resume analysis error:",
-        error
-      );
-
-      setError(
-        error.message ||
-        "Failed to analyze resume"
-      );
-
+    } catch(e) {
+      if (localStorage.getItem("talentlens_token") === token) setResumeUploadIssues([e.message]);
     } finally {
+      if (localStorage.getItem("talentlens_token") === token) await loadCandidateResumes();
+      resumeRetryBusy.current.delete(target); setRetryingResumeIds([...resumeRetryBusy.current]); setAnalyzing(resumeRetryBusy.current.size > 0);
+    }
+  };
 
-      setAnalyzing(false);
+  const renameSavedResume = async (id,label) => {
+    const token=localStorage.getItem("talentlens_token");
+    if(!token) throw new Error("Sign in again to name this resume.");
+    const response=await fetch(`${API_BASE}/api/resumes/${id}/label`,{method:"PATCH",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({label})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.success) throw new Error(result.message||"Could not save resume label.");
+    if(localStorage.getItem("talentlens_token")===token){
+      await loadCandidateResumes();
+      setApplicationNotice({type:"success",message:"Resume name saved."});
+    }
+  };
+
+  const deleteSavedResume = async (item) => {
+    const token = localStorage.getItem("talentlens_token");
+    if (!token || user?.role !== "candidate" || !item?._id) {
+      throw new Error("Sign in again to delete this resume.");
+    }
+    const response = await fetch(API_BASE + "/api/resumes/" + encodeURIComponent(item._id), {
+      method: "DELETE", headers: { Authorization: "Bearer " + token }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.success !== true) {
+      throw new Error(response.status === 404
+        ? "This resume is unavailable or still being processed or indexed. Refresh and try again."
+        : result.message || "Could not delete this resume. Please try again.");
+    }
+    if (localStorage.getItem("talentlens_token") !== token) return;
+    // Ignore any refresh that began before the deletion was confirmed.
+    resumeListRequest.current++;
+    setCandidateResumes(current => current.filter(r => String(r._id) !== String(item._id)));
+    setResumeId(current => String(current) === String(item._id) ? null : current);
+    setResume(current => String(current?._id || current?.resumeId) === String(item._id) ? null : current);
+    setCandidateResumesError("");
+    setApplicationNotice({type:"success",message:"Resume deleted from your library."});
+    await loadCandidateResumes(true);
+  };
+
+  const downloadSavedResume = async (item, applicationId = null) => {
+    const token = localStorage.getItem("talentlens_token");
+    if (!token || !item) return;
+    try {
+      const endpoint = applicationId ? `/api/applications/${applicationId}/resume/file` : `/api/resumes/${item._id}/file`;
+      const response = await fetch(API_BASE+endpoint,{headers:{Authorization:`Bearer ${token}`}});
+      if (!response.ok) {
+        const body = await response.json().catch(()=>({})); throw new Error(body.message || "Unable to download this resume.");
+      }
+      const blob = await response.blob();
+      if (localStorage.getItem("talentlens_token") !== token) return;
+      const url = URL.createObjectURL(blob); const link=document.createElement("a");
+      link.href=url; link.download=item.fileName || "resume";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch(e) {
+      if (user?.role === "candidate") setApplicationNotice({type:"error",message:e.message || "Unable to download this resume."});
+      else setError(e.message || "Unable to download this resume.");
     }
   };
 
@@ -1158,15 +1162,15 @@ useEffect(() => {
   // ---------------------------------------------
   // Loads jobs belonging to the authenticated HR company.
 
-  const loadHRJobs = async () => {
+  const loadHRJobs = async (quiet = false) => {
     const token = localStorage.getItem("talentlens_token");
 
     if (!token || user?.role !== "hr") {
       return;
     }
 
-    setHrJobsLoading(true);
-    setHrJobsError("");
+    if (!quiet) setHrJobsLoading(true);
+    if (!quiet) setHrJobsError("");
 
     try {
       const response = await fetch(`${API_BASE}/api/jobs`, {
@@ -1195,7 +1199,7 @@ useEffect(() => {
         error.message || "Failed to load jobs"
       );
     } finally {
-      setHrJobsLoading(false);
+      if (!quiet) setHrJobsLoading(false);
     }
   };
 
@@ -1232,7 +1236,7 @@ useEffect(() => {
   useEffect(() => {
     if (isLoggedIn && user?.role === "hr" && ["Dashboard", "Candidates", "AI Matching", "Rankings"].includes(activeSection)) {
       loadHRApplications();
-      if (hrJobs.length === 0) loadHRJobs();
+      loadHRJobs();
     }
   }, [isLoggedIn, user?.role, activeSection]);
 
@@ -1241,130 +1245,60 @@ useEffect(() => {
       loadCandidateResumes();
     }
   }, [isLoggedIn, user?.role, activeSection]);
+  useEffect(() => {
+    if (!isLoggedIn || user?.role !== "candidate" || (activeSection !== "Resume" && !applicationConfirmJob)) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && !resumeUploadBusy.current) loadCandidateResumes(true);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [isLoggedIn, user?.role, activeSection, applicationConfirmJob?._id]);
 
   // ---------------------------------------------
   // APPLY FOR A JOB
   // ---------------------------------------------
   // Sends the selected job ID to the backend.
 
-  const handleCandidateApplyClick = async (job) => {
-    setMessage("");
-    setError("");
-    setApplicationNotice(null);
-
-    const resumes = await loadCandidateResumes();
-
-    if (!Array.isArray(resumes)) {
-      setApplicationNotice({
-        type: "info",
-        message: "Unable to verify your resume. Please try again."
-      });
-      return;
-    }
-
-    if (!resumes.some((item) => item.status === "processed")) {
-      setApplicationNotice({
-        type: "info",
-        message: "Please upload and process your resume before applying for a job."
-      });
-      setActiveSection("Resume");
-      return;
-    }
-
+  const handleCandidateApplyClick = (job) => {
+    setMessage(""); setError(""); setApplicationNotice(null); setApplicationSubmitError("");
+    setResumeUploadIssues([]);
     setApplicationConfirmJob(job);
+    loadCandidateResumes();
   };
 
-  const handleApplyForJob = async (jobId) => {
+  const handleApplyForJob = async (jobId, chosenResumeId) => {
     const token = localStorage.getItem("talentlens_token");
-
-    if (!token) {
-      setError("Please log in again.");
-      return;
-    }
-
-    if (!jobId) {
-      setError("Job ID is missing.");
-      return;
-    }
-
-    setMessage("");
-    setError("");
-
+    if (!token || !jobId || !chosenResumeId || applying) return;
+    setApplying(true); setApplicationSubmitError(""); setApplicationNotice(null);
     try {
-      const response = await fetch(
-        `${API_BASE}/api/applications`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            jobId: jobId
-          })
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok && result.code === "RESUME_REQUIRED") {
-        setApplicationNotice({
-          type: "info",
-          message: result.message || "Please upload and process your resume before applying for a job."
-        });
-        setActiveSection("Resume");
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          result.message || "Failed to submit application"
-        );
-      }
-
-      setMessage(
-        result.message ||
-        "Application submitted successfully."
-      );
-      setApplicationNotice({
-        type: "success",
-        message: result.message || "Application submitted successfully."
+      const response = await fetch(`${API_BASE}/api/applications`, {
+        method:"POST", headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
+        body:JSON.stringify({jobId, resumeId:chosenResumeId})
       });
-
+      const result = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(result.message || "Failed to submit application.");
+      if (localStorage.getItem("talentlens_token") !== token) return;
+      setApplicationConfirmJob(null);
+      setApplicationNotice({type:"success",message:result.message || "Application submitted successfully."});
       await loadCandidateApplications();
-
-    } catch (error) {
-      console.error(
-        "Apply for job error:",
-        error
-      );
-
-      const alreadySubmitted = error.message?.toLowerCase().includes("already applied");
-      const noticeMessage = alreadySubmitted
-        ? "Application already submitted for this job."
-        : error.message || "Failed to submit application";
-
-      setError(noticeMessage);
-      if (alreadySubmitted) {
-        setApplicationNotice({
-          type: "info",
-          message: "Application already submitted for this job."
-        });
+    } catch(e) {
+      if (localStorage.getItem("talentlens_token") === token) {
+        setApplicationSubmitError(e.message || "Unable to submit application.");
+        await loadCandidateResumes();
       }
-    }
+    } finally { setApplying(false); }
   };
 
   // ---------------------------------------------
   // LOAD CANDIDATE APPLICATIONS
   // ---------------------------------------------
 
-  const loadCandidateApplications = async () => {
+  const loadCandidateApplications = async (quiet = false) => {
     const token = localStorage.getItem("talentlens_token");
 
     if (!token || user?.role !== "candidate") return;
 
-    setApplicationsLoading(true);
-    setApplicationsError("");
+    if (!quiet) setApplicationsLoading(true);
+    if (!quiet) setApplicationsError("");
 
     try {
       const response = await fetch(
@@ -1399,7 +1333,7 @@ useEffect(() => {
         error.message || "Failed to load applications"
       );
     } finally {
-      setApplicationsLoading(false);
+      if (!quiet) setApplicationsLoading(false);
     }
   };
 
@@ -1411,6 +1345,21 @@ useEffect(() => {
     ) {
       loadCandidateApplications();
     }
+  }, [isLoggedIn, user?.role, activeSection]);
+
+  useEffect(() => {
+    if (!isLoggedIn || user?.role !== "hr" || !["Jobs", "AI Matching", "Rankings", "Candidates", "Dashboard"].includes(activeSection)) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      loadHRJobs(true); loadHRApplications(true);
+      if (activeSection === "Rankings" && rankingJobId && !rankingLoading) loadRanking(rankingJobId, true);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [isLoggedIn, user?.role, activeSection, rankingJobId, rankingLoading]);
+  useEffect(() => {
+    if (!isLoggedIn || user?.role !== "candidate" || !["My Applications", "Dashboard"].includes(activeSection)) return;
+    const timer = setInterval(() => { if (!document.hidden) loadCandidateApplications(true); }, 30000);
+    return () => clearInterval(timer);
   }, [isLoggedIn, user?.role, activeSection]);
 
   const handleCandidateProfileChange = (field, value) => {
@@ -1515,6 +1464,9 @@ useEffect(() => {
     setLoginError("");
     setSelectedRole("");
 
+    resumeListRequest.current++;
+    setCandidateResumes([]); setCandidateResumesLoading(false); setCandidateResumesError(""); setResumeUploadIssues([]);
+    setResumeId(null); setResume(null); setSelectedFile(null); setApplicationConfirmJob(null); setApplicationNotice(null);
     setCandidateProfile(emptyCandidateProfile);
     setProfileMessage("");
     setProfileError("");
@@ -1797,7 +1749,7 @@ useEffect(() => {
             <div className="tl-brand">
               <span className="tl-mark" aria-hidden="true">T</span>
               <div>
-                <span className="tl-brand-name">TalentLens</span>
+                <span className="tl-brand-name">TalentNova</span>
                 <span className="tl-brand-sub">AI Recruitment</span>
               </div>
             </div>
@@ -1821,6 +1773,7 @@ useEffect(() => {
             </div>
           </aside>
           <section className="tl-entry-panel" aria-label={choosingRole ? "Choose portal" : "Sign in"}>
+            <div className="tn-entry-theme"><ThemeToggle /></div>
             {choosingRole ? (
               <>
                 <h2>Choose your portal</h2>
@@ -1856,6 +1809,7 @@ useEffect(() => {
                       <GoogleLogin
                         onSuccess={handleGoogleLogin}
                         onError={() => setLoginError("Google sign-in was cancelled or failed. Please try again.")}
+                        theme={theme === "dark" ? "filled_black" : "outline"}
                         text="continue_with"
                         shape="rectangular"
                         width="280"
@@ -1896,10 +1850,10 @@ useEffect(() => {
       width: "100%",
       boxSizing: "border-box",
       padding: "12px 14px",
-      border: "1px solid #d1d5db",
+      border: "1px solid var(--tn-border-strong, #d1d5db)",
       borderRadius: "10px",
       fontSize: "14px",
-      background: "#fff"
+      background: "var(--tn-surface, #fff)"
     };
 
     const labelStyle = {
@@ -1907,7 +1861,7 @@ useEffect(() => {
       marginBottom: "7px",
       fontSize: "13px",
       fontWeight: "700",
-      color: "#374151"
+      color: "var(--tn-text-secondary, #374151)"
     };
 
     return (
@@ -1915,15 +1869,16 @@ useEffect(() => {
         className="candidate-portal"
         style={{
           minHeight: "100vh",
-          background: "#f8fafc",
-          color: "#111827"
+          background: "var(--tn-surface-subtle, #f8fafc)",
+          color: "var(--tn-fg, #111827)"
         }}
       >
+        <input id="resume-upload-input" type="file" accept=".pdf,.docx" multiple onChange={handleFileSelected} style={{display:"none"}}/>
         <header className="candidate-topbar">
           <div className="tl-brand">
             <span className="tl-mark" aria-hidden="true">T</span>
             <div>
-              <span className="tl-brand-name">TalentLens</span>
+              <span className="tl-brand-name">TalentNova</span>
               <span className="tl-brand-sub">Candidate Portal</span>
             </div>
           </div>
@@ -1935,6 +1890,8 @@ useEffect(() => {
               <strong>{user?.name || "Candidate"}</strong>
               <small>Candidate account</small>
             </div>
+            <ThemeToggle />
+            <NotificationCenter apiBase={API_BASE} userKey={user?._id || user?.email} />
             <button type="button" className="secondary-button" onClick={handleLogout}>Logout</button>
           </div>
         </header>
@@ -1953,7 +1910,7 @@ useEffect(() => {
             <p
               style={{
                 margin: 0,
-                color: "#2563eb",
+                color: "var(--tn-link, #2563eb)",
                 fontSize: "12px",
                 fontWeight: "800",
                 letterSpacing: "0.08em"
@@ -1974,10 +1931,10 @@ useEffect(() => {
             <p
               style={{
                 margin: 0,
-                color: "#64748b"
+                color: "var(--tn-muted, #64748b)"
               }}
             >
-              Build your profile once and let TalentLens use it for intelligent job matching.
+              Build your profile once and let TalentNova use it for intelligent job matching.
             </p>
           </div>
 
@@ -2009,16 +1966,16 @@ useEffect(() => {
                   border: "1px solid",
                   borderColor:
                     activeSection === section
-                      ? "#2563eb"
-                      : "#e5e7eb",
+                      ? "var(--tn-focus, #2563eb)"
+                      : "var(--tn-border, #e5e7eb)",
                   background:
                     activeSection === section
-                      ? "#eff6ff"
-                      : "#ffffff",
+                      ? "var(--tn-info-bg, #eff6ff)"
+                      : "var(--tn-surface, #ffffff)",
                   color:
                     activeSection === section
-                      ? "#1d4ed8"
-                      : "#475569",
+                      ? "var(--tn-info-fg, #1d4ed8)"
+                      : "var(--tn-text-secondary, #475569)",
                   borderRadius: "9px",
                   padding: "9px 13px",
                   fontWeight: "700",
@@ -2041,7 +1998,7 @@ useEffect(() => {
                 <p
                   style={{
                     margin: "6px 0 0",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
                   Explore available opportunities. Internal HR evaluation criteria are not shown here.
@@ -2051,11 +2008,11 @@ useEffect(() => {
               {jobsLoading && (
                 <div
                   style={{
-                    background: "#fff",
-                    border: "1px solid #e5e7eb",
+                    background: "var(--tn-surface, #fff)",
+                    border: "1px solid var(--tn-border, #e5e7eb)",
                     borderRadius: "14px",
                     padding: "22px",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
                   Loading available jobs...
@@ -2068,9 +2025,9 @@ useEffect(() => {
                     marginBottom: "16px",
                     padding: "12px 14px",
                     borderRadius: "10px",
-                    background: "#fef2f2",
-                    color: "#b91c1c",
-                    border: "1px solid #fecaca",
+                    background: "var(--tn-danger-bg, #fef2f2)",
+                    color: "var(--tn-danger-fg, #b91c1c)",
+                    border: "1px solid var(--tn-danger-line, #fecaca)",
                     fontWeight: "600"
                   }}
                 >
@@ -2083,11 +2040,11 @@ useEffect(() => {
                 candidateJobs.length === 0 && (
                   <div
                     style={{
-                      background: "#fff",
-                      border: "1px solid #e5e7eb",
+                      background: "var(--tn-surface, #fff)",
+                      border: "1px solid var(--tn-border, #e5e7eb)",
                       borderRadius: "14px",
                       padding: "28px",
-                      color: "#64748b"
+                      color: "var(--tn-muted, #64748b)"
                     }}
                   >
                     No jobs are currently available.
@@ -2108,8 +2065,8 @@ useEffect(() => {
                     className="tl-job-card"
                     key={job._id}
                     style={{
-                      background: "#fff",
-                      border: "1px solid #e5e7eb",
+                      background: "var(--tn-surface, #fff)",
+                      border: "1px solid var(--tn-border, #e5e7eb)",
                       borderRadius: "16px",
                       padding: "22px",
                       boxShadow:
@@ -2137,7 +2094,7 @@ useEffect(() => {
                         <p
                           style={{
                             margin: "5px 0 0",
-                            color: "#2563eb",
+                            color: "var(--tn-link, #2563eb)",
                             fontWeight: "700"
                           }}
                         >
@@ -2149,8 +2106,8 @@ useEffect(() => {
                         style={{
                           padding: "6px 9px",
                           borderRadius: "16px",
-                          background: "#ecfdf5",
-                          color: "#047857",
+                          background: "var(--tn-success-bg, #ecfdf5)",
+                          color: "var(--tn-success-fg, #047857)",
                           fontSize: "12px",
                           fontWeight: "700",
                           whiteSpace: "nowrap"
@@ -2162,7 +2119,7 @@ useEffect(() => {
 
                     <p
                       style={{
-                        color: "#475569",
+                        color: "var(--tn-text-secondary, #475569)",
                         lineHeight: 1.6,
                         margin: "16px 0"
                       }}
@@ -2176,7 +2133,7 @@ useEffect(() => {
                         display: "grid",
                         gap: "9px",
                         fontSize: "13px",
-                        color: "#475569",
+                        color: "var(--tn-text-secondary, #475569)",
                         marginBottom: "16px"
                       }}
                     >
@@ -2204,7 +2161,7 @@ useEffect(() => {
                             style={{
                               margin: "8px 0 0",
                               paddingLeft: "20px",
-                              color: "#64748b",
+                              color: "var(--tn-muted, #64748b)",
                               fontSize: "13px",
                               lineHeight: 1.6
                             }}
@@ -2229,8 +2186,8 @@ useEffect(() => {
                         border: "none",
                         borderRadius: "10px",
                         padding: "12px",
-                        background: "#111827",
-                        color: "#fff",
+                        background: "var(--tn-action-solid, #111827)",
+                        color: "var(--tn-on-solid, #fff)",
                         fontWeight: "700",
                         cursor: "pointer"
                       }}
@@ -2244,8 +2201,8 @@ useEffect(() => {
           ) : activeSection === "Profile" ? (
             <section
               style={{
-                background: "#fff",
-                border: "1px solid #e5e7eb",
+                background: "var(--tn-surface, #fff)",
+                border: "1px solid var(--tn-border, #e5e7eb)",
                 borderRadius: "18px",
                 padding: "28px"
               }}
@@ -2258,10 +2215,10 @@ useEffect(() => {
                 <p
                   style={{
                     margin: "6px 0 0",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
-                  Add information that helps TalentLens understand your professional background.
+                  Add information that helps TalentNova understand your professional background.
                 </p>
               </div>
 
@@ -2269,7 +2226,7 @@ useEffect(() => {
                 <div
                   style={{
                     marginBottom: "16px",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
                   Loading profile...
@@ -2282,9 +2239,9 @@ useEffect(() => {
                     marginBottom: "16px",
                     padding: "12px 14px",
                     borderRadius: "10px",
-                    background: "#ecfdf5",
-                    color: "#047857",
-                    border: "1px solid #a7f3d0",
+                    background: "var(--tn-success-bg, #ecfdf5)",
+                    color: "var(--tn-success-fg, #047857)",
+                    border: "1px solid var(--tn-success-line, #a7f3d0)",
                     fontWeight: "600"
                   }}
                 >
@@ -2298,9 +2255,9 @@ useEffect(() => {
                     marginBottom: "16px",
                     padding: "12px 14px",
                     borderRadius: "10px",
-                    background: "#fef2f2",
-                    color: "#b91c1c",
-                    border: "1px solid #fecaca",
+                    background: "var(--tn-danger-bg, #fef2f2)",
+                    color: "var(--tn-danger-fg, #b91c1c)",
+                    border: "1px solid var(--tn-danger-line, #fecaca)",
                     fontWeight: "600"
                   }}
                 >
@@ -2496,8 +2453,8 @@ useEffect(() => {
                       }
                       style={{
                         border: "none",
-                        background: "#2563eb",
-                        color: "#fff",
+                        background: "var(--tn-action-solid, #2563eb)",
+                        color: "var(--tn-on-solid, #fff)",
                         borderRadius: "10px",
                         padding: "0 18px",
                         cursor: "pointer"
@@ -2521,8 +2478,8 @@ useEffect(() => {
                           key={`${item}-${index}`}
                           style={{
                             padding: "7px 10px",
-                            background: "#eff6ff",
-                            color: "#1d4ed8",
+                            background: "var(--tn-info-bg, #eff6ff)",
+                            color: "var(--tn-info-fg, #1d4ed8)",
                             borderRadius: "18px",
                             fontSize: "13px"
                           }}
@@ -2541,7 +2498,7 @@ useEffect(() => {
                               border: 0,
                               background:
                                 "transparent",
-                              color: "#1d4ed8",
+                              color: "var(--tn-info-fg, #1d4ed8)",
                               cursor: "pointer"
                             }}
                           >
@@ -2598,8 +2555,8 @@ useEffect(() => {
                       }
                       style={{
                         border: "none",
-                        background: "#2563eb",
-                        color: "#fff",
+                        background: "var(--tn-action-solid, #2563eb)",
+                        color: "var(--tn-on-solid, #fff)",
                         borderRadius: "10px",
                         padding: "0 18px",
                         cursor: "pointer"
@@ -2622,7 +2579,7 @@ useEffect(() => {
                               "space-between",
                             gap: "12px",
                             padding: "9px 12px",
-                            background: "#f8fafc",
+                            background: "var(--tn-surface-subtle, #f8fafc)",
                             borderRadius: "8px",
                             marginBottom: "6px",
                             fontSize: "13px"
@@ -2666,8 +2623,8 @@ useEffect(() => {
                     border: "none",
                     borderRadius: "10px",
                     padding: "13px 22px",
-                    background: "#111827",
-                    color: "#fff",
+                    background: "var(--tn-action-solid, #111827)",
+                    color: "var(--tn-on-solid, #fff)",
                     fontWeight: "700",
                     cursor: profileSaving
                       ? "not-allowed"
@@ -2693,7 +2650,7 @@ useEffect(() => {
                 <p
                   style={{
                     margin: "6px 0 0",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
                   Track the jobs you have applied for and monitor your application status.
@@ -2703,11 +2660,11 @@ useEffect(() => {
               {applicationsLoading && (
                 <div
                   style={{
-                    background: "#fff",
-                    border: "1px solid #e5e7eb",
+                    background: "var(--tn-surface, #fff)",
+                    border: "1px solid var(--tn-border, #e5e7eb)",
                     borderRadius: "14px",
                     padding: "22px",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
                   Loading your applications...
@@ -2720,9 +2677,9 @@ useEffect(() => {
                     marginBottom: "16px",
                     padding: "12px 14px",
                     borderRadius: "10px",
-                    background: "#fef2f2",
-                    color: "#b91c1c",
-                    border: "1px solid #fecaca",
+                    background: "var(--tn-danger-bg, #fef2f2)",
+                    color: "var(--tn-danger-fg, #b91c1c)",
+                    border: "1px solid var(--tn-danger-line, #fecaca)",
                     fontWeight: "600"
                   }}
                 >
@@ -2735,11 +2692,11 @@ useEffect(() => {
                 candidateApplications.length === 0 && (
                   <div
                     style={{
-                      background: "#fff",
-                      border: "1px solid #e5e7eb",
+                      background: "var(--tn-surface, #fff)",
+                      border: "1px solid var(--tn-border, #e5e7eb)",
                       borderRadius: "14px",
                       padding: "28px",
-                      color: "#64748b"
+                      color: "var(--tn-muted, #64748b)"
                     }}
                   >
                     You have not applied for any jobs yet.
@@ -2766,8 +2723,8 @@ useEffect(() => {
                         className="candidate-application-card"
                         key={application._id}
                         style={{
-                          background: "#fff",
-                          border: "1px solid #e5e7eb",
+                          background: "var(--tn-surface, #fff)",
+                          border: "1px solid var(--tn-border, #e5e7eb)",
                           borderRadius: "16px",
                           padding: "22px",
                           boxShadow:
@@ -2799,7 +2756,7 @@ useEffect(() => {
                               style={{
                                 margin:
                                   "5px 0 0",
-                                color: "#2563eb",
+                                color: "var(--tn-link, #2563eb)",
                                 fontWeight: "700"
                               }}
                             >
@@ -2817,25 +2774,25 @@ useEffect(() => {
                               background:
                                 status ===
                                 "Rejected"
-                                  ? "#fef2f2"
+                                  ? "var(--tn-danger-bg, #fef2f2)"
                                   : status ===
                                     "Selected"
-                                    ? "#ecfdf5"
+                                    ? "var(--tn-success-bg, #ecfdf5)"
                                     : status ===
                                       "Shortlisted"
-                                      ? "#eff6ff"
-                                      : "#f3f4f6",
+                                      ? "var(--tn-info-bg, #eff6ff)"
+                                      : "var(--tn-surface-raised, #f3f4f6)",
                               color:
                                 status ===
                                 "Rejected"
-                                  ? "#b91c1c"
+                                  ? "var(--tn-danger-fg, #b91c1c)"
                                   : status ===
                                     "Selected"
-                                    ? "#047857"
+                                    ? "var(--tn-success-fg, #047857)"
                                     : status ===
                                       "Shortlisted"
-                                      ? "#1d4ed8"
-                                      : "#475569",
+                                      ? "var(--tn-info-fg, #1d4ed8)"
+                                      : "var(--tn-text-secondary, #475569)",
                               fontSize: "12px",
                               fontWeight: "800",
                               whiteSpace:
@@ -2855,9 +2812,9 @@ useEffect(() => {
                             marginTop: "18px",
                             paddingTop: "16px",
                             borderTop:
-                              "1px solid #f1f5f9",
+                              "1px solid var(--tn-border, #f1f5f9)",
                             fontSize: "13px",
-                            color: "#475569"
+                            color: "var(--tn-text-secondary, #475569)"
                           }}
                         >
                           <div>
@@ -2889,14 +2846,30 @@ useEffect(() => {
                           </div>
                         </div>
 
+                        <SubmittedResume resume={application.resume} onDownload={()=>downloadSavedResume(application.resume)}/>
+                        {status === "Shortlisted" && <InterviewDetails interview={application.interview}/>}
                         <div style={{ marginTop: "16px" }}>
                           <button
                             type="button"
                             className="secondary-button"
-                            onClick={() => loadCandidateFeedback(application._id)}
-                            disabled={feedbackLoadingId === application._id}
+                            onClick={() => {
+                              if (candidateFeedback[application._id]) {
+                                setCandidateFeedback((current) => ({
+                                  ...current,
+                                  [application._id]: null
+                                }));
+                              } else {
+                                loadCandidateFeedback(application._id);
+                              }
+                            }}
+                            aria-expanded={Boolean(candidateFeedback[application._id])}
+                            disabled={Boolean(feedbackLoading[application._id])}
                           >
-                            {feedbackLoadingId === application._id ? "Loading Feedback..." : "View AI Feedback"}
+                            {feedbackLoading[application._id]
+                              ? "Loading Feedback..."
+                              : candidateFeedback[application._id]
+                                ? "Hide AI Feedback"
+                                : "View AI Feedback"}
                           </button>
 
                           {candidateFeedback[application._id] && (
@@ -2904,31 +2877,31 @@ useEffect(() => {
                               style={{
                                 marginTop: "14px",
                                 padding: "18px",
-                                background: "#f8fafc",
-                                border: "1px solid #e2e8f0",
+                                background: "var(--tn-surface-subtle, #f8fafc)",
+                                border: "1px solid var(--tn-border, #e2e8f0)",
                                 borderRadius: "12px",
                                 display: "grid",
                                 gap: "16px"
                               }}
                             >
                               <div>
-                                <strong style={{ fontSize: "16px", color: "#0f172a" }}>
+                                <strong style={{ fontSize: "16px", color: "var(--tn-fg, #0f172a)" }}>
                                   Candidate-safe AI Feedback
                                 </strong>
                               </div>
 
                               <div>
-                                <strong style={{ fontSize: "13px", color: "#0f172a" }}>
+                                <strong style={{ fontSize: "13px", color: "var(--tn-fg, #0f172a)" }}>
                                   Feedback Summary
                                 </strong>
-                                <p style={{ margin: "6px 0 0", color: "#475569", lineHeight: 1.7, fontSize: "13px" }}>
+                                <p style={{ margin: "6px 0 0", color: "var(--tn-text-secondary, #475569)", lineHeight: 1.7, fontSize: "13px" }}>
                                   {candidateFeedback[application._id]?.feedback?.summary ||
                                     "A detailed feedback summary is not available for this evaluation."}
                                 </p>
                               </div>
 
                               <div>
-                                <strong style={{ fontSize: "13px", color: "#0f172a" }}>
+                                <strong style={{ fontSize: "13px", color: "var(--tn-fg, #0f172a)" }}>
                                   Matched Skills
                                 </strong>
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: "7px", marginTop: "8px" }}>
@@ -2939,8 +2912,8 @@ useEffect(() => {
                                         style={{
                                           padding: "6px 10px",
                                           borderRadius: "20px",
-                                          background: "#dcfce7",
-                                          color: "#166534",
+                                          background: "var(--tn-success-bg, #dcfce7)",
+                                          color: "var(--tn-success-fg, #166534)",
                                           fontSize: "12px"
                                         }}
                                       >
@@ -2948,7 +2921,7 @@ useEffect(() => {
                                       </span>
                                     ))
                                   ) : (
-                                    <span style={{ color: "#64748b", fontSize: "13px" }}>
+                                    <span style={{ color: "var(--tn-muted, #64748b)", fontSize: "13px" }}>
                                       No matched skills recorded.
                                     </span>
                                   )}
@@ -2956,7 +2929,7 @@ useEffect(() => {
                               </div>
 
                               <div>
-                                <strong style={{ fontSize: "13px", color: "#0f172a" }}>
+                                <strong style={{ fontSize: "13px", color: "var(--tn-fg, #0f172a)" }}>
                                   Skills to Improve
                                 </strong>
                                 <div style={{ display: "grid", gap: "10px", marginTop: "8px" }}>
@@ -2967,15 +2940,15 @@ useEffect(() => {
                                         style={{
                                           padding: "12px",
                                           borderRadius: "10px",
-                                          background: "#fff7ed",
-                                          border: "1px solid #fed7aa"
+                                          background: "var(--tn-warning-bg, #fff7ed)",
+                                          border: "1px solid var(--tn-warning-line, #fed7aa)"
                                         }}
                                       >
-                                        <strong style={{ fontSize: "13px", color: "#9a3412" }}>
+                                        <strong style={{ fontSize: "13px", color: "var(--tn-warning-fg, #9a3412)" }}>
                                           {typeof item === "string" ? item : item.skill || "Skill development"}
                                         </strong>
                                         {typeof item === "object" && item?.recommendation && (
-                                          <p style={{ margin: "5px 0 0", color: "#475569", fontSize: "13px", lineHeight: 1.6 }}>
+                                          <p style={{ margin: "5px 0 0", color: "var(--tn-text-secondary, #475569)", fontSize: "13px", lineHeight: 1.6 }}>
                                             {item.recommendation}
                                           </p>
                                         )}
@@ -2988,19 +2961,19 @@ useEffect(() => {
                                         style={{
                                           padding: "10px 12px",
                                           borderRadius: "10px",
-                                          background: "#fff7ed",
-                                          color: "#9a3412",
+                                          background: "var(--tn-warning-bg, #fff7ed)",
+                                          color: "var(--tn-warning-fg, #9a3412)",
                                           fontSize: "13px"
                                         }}
                                       >
                                         <strong>{skill}</strong>
-                                        <p style={{ margin: "5px 0 0", color: "#475569" }}>
+                                        <p style={{ margin: "5px 0 0", color: "var(--tn-text-secondary, #475569)" }}>
                                           Focus on developing practical experience with this skill.
                                         </p>
                                       </div>
                                     ))
                                   ) : (
-                                    <p style={{ margin: 0, color: "#475569", fontSize: "13px", lineHeight: 1.6 }}>
+                                    <p style={{ margin: 0, color: "var(--tn-text-secondary, #475569)", fontSize: "13px", lineHeight: 1.6 }}>
                                       No missing required skills were recorded for this evaluation. Continue strengthening your practical experience.
                                     </p>
                                   )}
@@ -3016,172 +2989,19 @@ useEffect(() => {
               </div>
             </section>
           ) : activeSection === "Resume" ? (
-            <section>
-              <div style={{ marginBottom: "20px" }}>
-                <h2 style={{ margin: 0 }}>Resume Intelligence</h2>
-                <p style={{ margin: "6px 0 0", color: "#64748b" }}>
-                  Upload, process and review your latest resume.
-                </p>
-              </div>
-
-              <div className="tl-upload-panel" style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "22px" }}>
-                <input
-                  id="resume-upload-input"
-                  type="file"
-                  accept=".pdf,.doc,.docx"
-                  onChange={handleFileSelected}
-                  style={{ display: "none" }}
-                />
-                <button type="button" className="primary-button" onClick={handleUploadResume} disabled={uploading}>
-                  {uploading ? "Uploading..." : "Upload Resume"}
-                </button>
-                {selectedFile && <p style={{ color: "#64748b" }}>Selected: {selectedFile.name}</p>}
-                <p style={{ margin: "10px 0 0", color: "#64748b", fontSize: "13px" }}>
-                  Resume intelligence runs automatically after upload.
-                </p>
-              </div>
-
-              {candidateResumesLoading && (
-                <p style={{ color: "#64748b" }}>Loading resume...</p>
-              )}
-
-              {candidateResumesError && (
-                <div style={{ marginTop: "14px", color: "#b91c1c" }}>
-                  ⚠ {candidateResumesError}
-                </div>
-              )}
-
-              {showLatestProcessedResume && resume && (
-                <article
-                  style={{
-                    marginTop: "18px",
-                    background: "#fff",
-                    border: "1px solid #e5e7eb",
-                    borderRadius: "16px",
-                    padding: "20px"
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "12px",
-                      flexWrap: "wrap"
-                    }}
-                  >
-                    <h3 style={{ margin: 0 }}>Latest Processed Resume</h3>
-                    <span style={{ fontWeight: "800" }}>
-                      {resume.status || "processed"}
-                    </span>
-                  </div>
-
-                  <p>
-                    <strong>Experience:</strong> {resume.experience ?? 0} years
-                  </p>
-
-                  <p>
-                    <strong>Education:</strong> {resume.education || "Not available"}
-                  </p>
-
-                  <div style={{ marginTop: "16px" }}>
-                    <strong>Skills</strong>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: "6px",
-                        marginTop: "8px"
-                      }}
-                    >
-                      {(Array.isArray(resume.skills) ? resume.skills : []).map(
-                        (skill, index) => (
-                          <span
-                            key={`${skill}-${index}`}
-                            style={{
-                              padding: "5px 9px",
-                              borderRadius: "14px",
-                              background: "#f3f4f6",
-                              fontSize: "12px"
-                            }}
-                          >
-                            {skill}
-                          </span>
-                        )
-                      )}
-                    </div>
-                    {(!Array.isArray(resume.skills) || resume.skills.length === 0) && (
-                      <p style={{ color: "#64748b" }}>No skills detected.</p>
-                    )}
-                  </div>
-
-                  <div style={{ marginTop: "18px" }}>
-                    <strong>Projects</strong>
-                    {Array.isArray(resume.projects) && resume.projects.length > 0 ? (
-                      <ul
-                        style={{
-                          margin: "8px 0 0",
-                          paddingLeft: "20px",
-                          color: "#475569",
-                          lineHeight: 1.7
-                        }}
-                      >
-                        {resume.projects.map((project, index) => (
-                          <li key={`${project}-${index}`} style={{ marginBottom: "6px" }}>
-                            {typeof project === "string"
-                              ? project
-                              : project?.title || project?.name || JSON.stringify(project)}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p style={{ margin: "8px 0 0", color: "#64748b" }}>
-                        No projects detected.
-                      </p>
-                    )}
-                  </div>
-
-                  <div style={{ marginTop: "18px" }}>
-                    <strong>Certifications</strong>
-                    {Array.isArray(resume.certifications) && resume.certifications.length > 0 ? (
-                      <ul
-                        style={{
-                          margin: "8px 0 0",
-                          paddingLeft: "20px",
-                          color: "#475569",
-                          lineHeight: 1.7
-                        }}
-                      >
-                        {resume.certifications.map((certification, index) => (
-                          <li
-                            key={`${certification}-${index}`}
-                            style={{ marginBottom: "6px" }}
-                          >
-                            {typeof certification === "string"
-                              ? certification
-                              : certification?.name || certification?.title || JSON.stringify(certification)}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p style={{ margin: "8px 0 0", color: "#64748b" }}>
-                        No certifications detected.
-                      </p>
-                    )}
-                  </div>
-                </article>
-              )}
-            </section>
+            <ResumeLibrary resumes={candidateResumes} loading={candidateResumesLoading} error={candidateResumesError}
+              uploadIssues={resumeUploadIssues} uploading={uploading} uploadLabel={resumeUploadLabel} retrying={retryingResumeIds}
+              onRefresh={()=>loadCandidateResumes()} onUpload={handleUploadResume} onRetry={handleAnalyzeResume} onDownload={r=>downloadSavedResume(r)} onRename={renameSavedResume} onDelete={deleteSavedResume}/>
           ) : activeSection === "Dashboard" ? (
             <section style={{ display: "grid", gap: "20px" }}>
-              <div className="tl-dashboard-overview" style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "18px", padding: "26px" }}>
+              <div className="tl-dashboard-overview" style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "18px", padding: "26px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", flexWrap: "wrap" }}>
                   <div>
-                    <p style={{ margin: "0 0 8px", color: "#2563eb", fontSize: "12px", fontWeight: "800", letterSpacing: "0.08em" }}>YOUR OVERVIEW</p>
+                    <p style={{ margin: "0 0 8px", color: "var(--tn-link, #2563eb)", fontSize: "12px", fontWeight: "800", letterSpacing: "0.08em" }}>YOUR OVERVIEW</p>
                     <h2 style={{ margin: "0 0 8px", fontSize: "24px" }}>Your career journey starts here</h2>
-                    <p style={{ margin: 0, color: "#64748b", lineHeight: 1.6 }}>Keep your profile current, upload your resume, and explore opportunities that fit your skills.</p>
+                    <p style={{ margin: 0, color: "var(--tn-muted, #64748b)", lineHeight: 1.6 }}>Keep your profile current, upload your resume, and explore opportunities that fit your skills.</p>
                   </div>
-                  <button type="button" onClick={() => handleNavigation("Find Jobs")} style={{ border: 0, borderRadius: "10px", background: "#2563eb", color: "#fff", padding: "11px 16px", fontWeight: "700", cursor: "pointer" }}>Explore jobs →</button>
+                  <button type="button" onClick={() => handleNavigation("Find Jobs")} style={{ border: 0, borderRadius: "10px", background: "var(--tn-action-solid, #2563eb)", color: "var(--tn-on-solid, #fff)", padding: "11px 16px", fontWeight: "700", cursor: "pointer" }}>Explore jobs →</button>
                 </div>
               </div>
               <div className="tl-candidate-metrics" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "16px" }}>
@@ -3190,66 +3010,67 @@ useEffect(() => {
                   { label: "Applications", value: applicationsLoading ? "…" : candidateApplications.length, note: "Applications you have submitted", action: "My Applications", cta: "View applications" },
                   { label: "Available jobs", value: jobsLoading ? "…" : candidateJobs.length, note: "Jobs open for applying", action: "Find Jobs", cta: "Browse jobs" }
                 ].map((item) => (
-                  <article className="tl-candidate-stat" key={item.label} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "20px" }}>
-                    <p style={{ margin: 0, color: "#64748b", fontSize: "13px", fontWeight: "600" }}>{item.label}</p>
-                    <p style={{ margin: "10px 0 6px", fontSize: "30px", fontWeight: "800", color: "#111827" }}>{item.value}</p>
-                    <p style={{ margin: "0 0 16px", color: "#64748b", fontSize: "12px" }}>{item.note}</p>
-                    <button type="button" onClick={() => handleNavigation(item.action)} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", fontWeight: "700", cursor: "pointer" }}>{item.cta} →</button>
+                  <article className="tl-candidate-stat" key={item.label} style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "16px", padding: "20px" }}>
+                    <p style={{ margin: 0, color: "var(--tn-muted, #64748b)", fontSize: "13px", fontWeight: "600" }}>{item.label}</p>
+                    <p style={{ margin: "10px 0 6px", fontSize: "30px", fontWeight: "800", color: "var(--tn-fg, #111827)" }}>{item.value}</p>
+                    <p style={{ margin: "0 0 16px", color: "var(--tn-muted, #64748b)", fontSize: "12px" }}>{item.note}</p>
+                    <button type="button" onClick={() => handleNavigation(item.action)} style={{ border: 0, background: "transparent", padding: 0, color: "var(--tn-link, #2563eb)", fontWeight: "700", cursor: "pointer" }}>{item.cta} →</button>
                   </article>
                 ))}
               </div>
               <div className="tl-dashboard-actions" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "16px" }}>
-                <article style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "22px" }}>
+                <article style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "16px", padding: "22px" }}>
                   <h3 style={{ margin: "0 0 8px" }}>Complete your profile</h3>
-                  <p style={{ color: "#64748b", lineHeight: 1.6, margin: "0 0 16px" }}>Add your skills, education, experience, and links so your candidate profile is ready for review.</p>
-                  <button type="button" onClick={() => handleNavigation("Profile")} style={{ border: "1px solid #d1d5db", background: "#fff", borderRadius: "9px", padding: "9px 12px", fontWeight: "700", cursor: "pointer" }}>Edit profile</button>
+                  <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6, margin: "0 0 16px" }}>Add your skills, education, experience, and links so your candidate profile is ready for review.</p>
+                  <button type="button" onClick={() => handleNavigation("Profile")} style={{ border: "1px solid var(--tn-border-strong, #d1d5db)", background: "var(--tn-surface, #fff)", borderRadius: "9px", padding: "9px 12px", fontWeight: "700", cursor: "pointer" }}>Edit profile</button>
                 </article>
-                <article style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "16px", padding: "22px" }}>
+                <article style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "16px", padding: "22px" }}>
                   <h3 style={{ margin: "0 0 8px" }}>Track your progress</h3>
-                  <p style={{ color: "#64748b", lineHeight: 1.6, margin: "0 0 16px" }}>Check application statuses and review updates from employers in one place.</p>
-                  <button type="button" onClick={() => handleNavigation("My Applications")} style={{ border: "1px solid #d1d5db", background: "#fff", borderRadius: "9px", padding: "9px 12px", fontWeight: "700", cursor: "pointer" }}>View applications</button>
+                  <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6, margin: "0 0 16px" }}>Check application statuses and review updates from employers in one place.</p>
+                  <button type="button" onClick={() => handleNavigation("My Applications")} style={{ border: "1px solid var(--tn-border-strong, #d1d5db)", background: "var(--tn-surface, #fff)", borderRadius: "9px", padding: "9px 12px", fontWeight: "700", cursor: "pointer" }}>View applications</button>
                 </article>
               </div>
             </section>
           ) : activeSection === "Settings" ? (
             <section style={{ display: "grid", gap: "18px" }}>
-              <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "18px", padding: "26px" }}>
+              <AppearanceSettings />
+              <div style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "18px", padding: "26px" }}>
                 <h2 style={{ margin: "0 0 8px" }}>Account settings</h2>
-                <p style={{ color: "#64748b", lineHeight: 1.6, margin: "0 0 22px" }}>Review your signed-in account and manage your candidate profile.</p>
+                <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6, margin: "0 0 22px" }}>Review your signed-in account and manage your candidate profile.</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px" }}>
-                  <div style={{ padding: "16px", background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: "12px" }}>
-                    <p style={{ margin: "0 0 6px", color: "#64748b", fontSize: "12px", fontWeight: "700" }}>FULL NAME</p>
+                  <div style={{ padding: "16px", background: "var(--tn-surface-subtle, #f8fafc)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "12px" }}>
+                    <p style={{ margin: "0 0 6px", color: "var(--tn-muted, #64748b)", fontSize: "12px", fontWeight: "700" }}>FULL NAME</p>
                     <p style={{ margin: 0, fontWeight: "700" }}>{user?.name || "Candidate"}</p>
                   </div>
-                  <div style={{ padding: "16px", background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: "12px" }}>
-                    <p style={{ margin: "0 0 6px", color: "#64748b", fontSize: "12px", fontWeight: "700" }}>EMAIL ADDRESS</p>
+                  <div style={{ padding: "16px", background: "var(--tn-surface-subtle, #f8fafc)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "12px" }}>
+                    <p style={{ margin: "0 0 6px", color: "var(--tn-muted, #64748b)", fontSize: "12px", fontWeight: "700" }}>EMAIL ADDRESS</p>
                     <p style={{ margin: 0, fontWeight: "700", overflowWrap: "anywhere" }}>{user?.email || "Email not available"}</p>
                   </div>
-                  <div style={{ padding: "16px", background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: "12px" }}>
-                    <p style={{ margin: "0 0 6px", color: "#64748b", fontSize: "12px", fontWeight: "700" }}>ACCOUNT TYPE</p>
+                  <div style={{ padding: "16px", background: "var(--tn-surface-subtle, #f8fafc)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "12px" }}>
+                    <p style={{ margin: "0 0 6px", color: "var(--tn-muted, #64748b)", fontSize: "12px", fontWeight: "700" }}>ACCOUNT TYPE</p>
                     <p style={{ margin: 0, fontWeight: "700" }}>Candidate</p>
                   </div>
                 </div>
               </div>
-              <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "18px", padding: "26px" }}>
+              <div style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "18px", padding: "26px" }}>
                 <h3 style={{ margin: "0 0 8px" }}>Profile and privacy</h3>
-                <p style={{ color: "#64748b", lineHeight: 1.6, margin: "0 0 16px" }}>Update the profile information shared with TalentLens. Your password and Google account security are managed by your sign-in provider.</p>
+                <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6, margin: "0 0 16px" }}>Update the profile information shared with TalentNova. Your password and Google account security are managed by your sign-in provider.</p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
-                  <button type="button" onClick={() => handleNavigation("Profile")} style={{ border: 0, borderRadius: "9px", background: "#2563eb", color: "#fff", padding: "10px 14px", fontWeight: "700", cursor: "pointer" }}>Edit candidate profile</button>
-                  <button type="button" onClick={handleLogout} style={{ border: "1px solid #fecaca", borderRadius: "9px", background: "#fff7f7", color: "#b91c1c", padding: "10px 14px", fontWeight: "700", cursor: "pointer" }}>Sign out</button>
+                  <button type="button" onClick={() => handleNavigation("Profile")} style={{ border: 0, borderRadius: "9px", background: "var(--tn-action-solid, #2563eb)", color: "var(--tn-on-solid, #fff)", padding: "10px 14px", fontWeight: "700", cursor: "pointer" }}>Edit candidate profile</button>
+                  <button type="button" onClick={handleLogout} style={{ border: "1px solid var(--tn-danger-line, #fecaca)", borderRadius: "9px", background: "var(--tn-danger-bg, #fff7f7)", color: "var(--tn-danger-fg, #b91c1c)", padding: "10px 14px", fontWeight: "700", cursor: "pointer" }}>Sign out</button>
                 </div>
               </div>
             </section>
           ) : (
-            <section style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "18px", padding: "28px" }}>
+            <section style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "18px", padding: "28px" }}>
               <h2 style={{ marginTop: 0 }}>{activeSection}</h2>
-              <p style={{ color: "#64748b", lineHeight: 1.6 }}>Choose a section from the navigation above to manage your candidate workspace.</p>
+              <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6 }}>Choose a section from the navigation above to manage your candidate workspace.</p>
             </section>
           )}
         </main>
 
         {applicationNotice && (
-          <div className="tl-notification" role="status" aria-live="polite"
+          <div className="tl-notification" data-tone={applicationNotice.type} role="status" aria-live="polite"
             style={{
               position: "fixed",
               top: "24px",
@@ -3257,9 +3078,9 @@ useEffect(() => {
               transform: "translateX(-50%)",
               zIndex: 10001,
               width: "min(92vw, 520px)",
-              background: applicationNotice.type === "success" ? "#ecfdf5" : "#eff6ff",
-              border: `1px solid ${applicationNotice.type === "success" ? "#86efac" : "#93c5fd"}`,
-              color: applicationNotice.type === "success" ? "#166534" : "#1d4ed8",
+              background: applicationNotice.type === "success" ? "var(--tn-success-bg, #ecfdf5)" : applicationNotice.type === "error" ? "var(--tn-danger-bg, #fef2f2)" : "var(--tn-info-bg, #eff6ff)",
+              border: `1px solid ${applicationNotice.type === "success" ? "var(--tn-success-line, #86efac)" : applicationNotice.type === "error" ? "var(--tn-danger-line, #fca5a5)" : "var(--tn-info-line, #93c5fd)"}`,
+              color: applicationNotice.type === "success" ? "var(--tn-success-fg, #166534)" : applicationNotice.type === "error" ? "var(--tn-danger-fg, #b91c1c)" : "var(--tn-info-fg, #1d4ed8)",
               borderRadius: "12px",
               padding: "14px 18px",
               boxShadow: "0 12px 30px rgba(15, 23, 42, 0.18)",
@@ -3290,81 +3111,12 @@ useEffect(() => {
           </div>
         )}
 
-        {applicationConfirmJob && (
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              background: "rgba(15, 23, 42, 0.45)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "20px",
-              zIndex: 9999
-            }}
-          >
-            <div
-              style={{
-                width: "100%",
-                maxWidth: "440px",
-                background: "#fff",
-                borderRadius: "16px",
-                padding: "26px",
-                boxShadow: "0 20px 50px rgba(15, 23, 42, 0.2)"
-              }}
-            >
-              <h3 style={{ margin: "0 0 10px", color: "#111827" }}>
-                Confirm Application
-              </h3>
-
-              <p style={{ margin: "0 0 8px", color: "#475569", lineHeight: 1.6 }}>
-                Are you sure you want to apply for this job?
-              </p>
-
-              <p style={{ margin: "0 0 22px", fontWeight: "700", color: "#111827" }}>
-                {applicationConfirmJob.title}
-              </p>
-
-              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
-                <button
-                  type="button"
-                  onClick={() => setApplicationConfirmJob(null)}
-                  style={{
-                    padding: "10px 18px",
-                    borderRadius: "9px",
-                    border: "1px solid #cbd5e1",
-                    background: "#fff",
-                    color: "#334155",
-                    fontWeight: "700",
-                    cursor: "pointer"
-                  }}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const jobId = applicationConfirmJob._id;
-                    setApplicationConfirmJob(null);
-                    await handleApplyForJob(jobId);
-                  }}
-                  style={{
-                    padding: "10px 18px",
-                    borderRadius: "9px",
-                    border: "none",
-                    background: "#111827",
-                    color: "#fff",
-                    fontWeight: "700",
-                    cursor: "pointer"
-                  }}
-                >
-                  Confirm Application
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {applicationConfirmJob && <ApplicationResumeDialog key={applicationConfirmJob._id} job={applicationConfirmJob}
+          resumes={candidateResumes} loading={candidateResumesLoading} uploading={uploading} uploadLabel={resumeUploadLabel}
+          uploadIssues={resumeUploadIssues} error={applicationSubmitError || candidateResumesError} submitting={applying}
+          onUpload={handleUploadResume} onRefresh={()=>loadCandidateResumes()}
+          onClose={()=>{setApplicationConfirmJob(null);setApplicationSubmitError("");}}
+          onConfirm={id=>handleApplyForJob(applicationConfirmJob._id,id)}/>}
       </div>
     );
   }
@@ -3378,7 +3130,7 @@ useEffect(() => {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-icon">T</div>
-          <div><h2>TalentLens</h2><span>AI Recruitment</span></div>
+          <div><h2>TalentNova</h2><span>AI Recruitment</span></div>
         </div>
         <nav className="navigation">
           <p className="nav-title">MAIN MENU</p>
@@ -3396,10 +3148,10 @@ useEffect(() => {
       <main className="main-content">
         <header className="topbar">
           <div><p className="breadcrumb">Workspace / {title}</p><h1>{title}</h1></div>
-          <div className="top-actions"><div className="profile"><div className="profile-avatar">HR</div><div><strong>{user?.name || "HR"}</strong><span>{user?.company || "Talent Acquisition"}</span></div></div><button className="secondary-button" onClick={handleLogout} style={{ marginLeft: "10px" }}>Logout</button></div>
+          <div className="top-actions"><ThemeToggle /><div className="profile"><div className="profile-avatar">HR</div><div><strong>{user?.name || "HR"}</strong><span>{user?.company || "Talent Acquisition"}</span></div></div><button className="secondary-button" onClick={handleLogout} style={{ marginLeft: "10px" }}>Logout</button></div>
         </header>
-        {message && <div style={{ margin: "0 0 18px", padding: "13px 18px", borderRadius: "10px", background: "#ecfdf5", color: "#047857", border: "1px solid #a7f3d0", fontWeight: "600" }}>✓ {message}</div>}
-        {error && <div style={{ margin: "0 0 18px", padding: "13px 18px", borderRadius: "10px", background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", fontWeight: "600" }}>⚠ {error}</div>}
+        {message && <div style={{ margin: "0 0 18px", padding: "13px 18px", borderRadius: "10px", background: "var(--tn-success-bg, #ecfdf5)", color: "var(--tn-success-fg, #047857)", border: "1px solid var(--tn-success-line, #a7f3d0)", fontWeight: "600" }}>✓ {message}</div>}
+        {error && <div style={{ margin: "0 0 18px", padding: "13px 18px", borderRadius: "10px", background: "var(--tn-danger-bg, #fef2f2)", color: "var(--tn-danger-fg, #b91c1c)", border: "1px solid var(--tn-danger-line, #fecaca)", fontWeight: "600" }}>⚠ {error}</div>}
         <section className="section">
           <div className="section-heading tl-page-summary"><p>{subtitle}</p></div>
           {content}
@@ -3413,57 +3165,65 @@ useEffect(() => {
       if (!matchingJobId) return true;
       return String(application?.job?._id || application?.job) === String(matchingJobId);
     });
-    return hrShell("AI Matching", "Run hybrid traditional + AI + RAG matching for an applicant.", (
+    const selectedJob = hrJobs.find(j => String(j._id) === String(matchingJobId));
+    const selectedApplication = availableApplications.find(a => String(a._id) === String(matchingApplicationId));
+    return hrShell("AI Matching", "Analysis automatically runs when a job closes. Inspect or retry individual applications.", (
       <div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(250px,1fr))", gap: "14px" }}>
           <label style={{ display: "grid", gap: "7px" }}><strong>Job</strong><select value={matchingJobId} onChange={(e) => { setMatchingJobId(e.target.value); setMatchingApplicationId(""); setMatchResult(null); }} style={jobInputStyle}><option value="">Select a job</option>{hrJobs.map((job) => <option key={job._id} value={job._id}>{job.title} — {job.jobStatus}</option>)}</select></label>
-          <label style={{ display: "grid", gap: "7px" }}><strong>Applicant</strong><select value={matchingApplicationId} onChange={(e) => setMatchingApplicationId(e.target.value)} style={jobInputStyle}><option value="">Select applicant</option>{availableApplications.map((application) => <option key={application._id} value={application._id}>{application.candidateName || application.candidate?.name || application.resume?.candidateName || "Candidate"} — {application.job?.title || "Job"}</option>)}</select></label>
+          <label style={{ display: "grid", gap: "7px" }}><strong>Applicant</strong><select value={matchingApplicationId} onChange={(e) => { setMatchingApplicationId(e.target.value); setMatchResult(null); }} style={jobInputStyle}><option value="">Select applicant</option>{availableApplications.map((application) => <option key={application._id} value={application._id}>{application.candidateName || application.candidate?.name || application.resume?.candidateName || "Candidate"} — {application.job?.title || "Job"}</option>)}</select></label>
         </div>
-        <button type="button" className="primary-button" onClick={handleRunMatching} disabled={matchingLoading} style={{ marginTop: "16px" }}>{matchingLoading ? "Running AI Matching..." : "Run AI Matching"}</button>
+        <WorkflowProgress job={selectedJob}/>
+        {selectedApplication?.resume && <SubmittedResume resume={selectedApplication.resume} onDownload={()=>downloadSavedResume(selectedApplication.resume,selectedApplication._id)}/>}
+        <div className="tn-actions"><button type="button" className="primary-button" onClick={handleRunMatching} disabled={matchingLoading || selectedJob?.jobStatus !== "Closed" || selectedJob?.workflow?.completed || !selectedApplication || (selectedApplication.status || "Applied") !== "Applied" || selectedApplication.analysisStatus === "running"}>{matchingLoading ? "Running AI Matching..." : selectedApplication?.analysisStatus === "complete" ? "View saved AI match" : "Analyze / retry applicant"}</button>
+        {selectedJob?.jobStatus === "Closed" && <button type="button" className="secondary-button" onClick={() => openRankings(selectedJob._id)}>View rankings</button>}</div>
+        {selectedApplication && <DecisionControl key={selectedApplication._id} application={selectedApplication} job={selectedJob} busy={statusUpdatingId === selectedApplication._id || matchingLoading} onSave={handleApplicationStatusChange}/>}
 
         {matchResult && <div style={{ marginTop: "22px", display: "grid", gap: "16px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: "12px" }}>
-            {[['Final Score', matchResult.matchScore], ['Traditional', matchResult.traditionalMatch?.overallScore], ['AI Score', matchResult.aiMatch?.finalScore ?? matchResult.aiMatch?.final_score ?? matchResult.aiMatch?.score ?? matchResult.aiMatch?.ai_score ?? matchResult.aiScore], ['Keyword', matchResult.aiMatch?.keyword_score], ['Semantic', matchResult.aiMatch?.semantic_score]].map(([label,value]) => <div key={label} style={{ background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: "12px", padding: "16px" }}><small>{label}</small><h3 style={{ margin: "6px 0 0" }}>{value ?? "—"}</h3></div>)}
+            {[['Final Score', matchResult.matchScore], ['Traditional', matchResult.traditionalMatch?.overallScore], ['AI Score', matchResult.aiMatch?.finalScore ?? matchResult.aiMatch?.final_score ?? matchResult.aiMatch?.score ?? matchResult.aiMatch?.ai_score ?? matchResult.aiScore], ['Keyword', matchResult.aiMatch?.keyword_score], ['Semantic', matchResult.aiMatch?.semantic_score]].map(([label,value]) => <div key={label} style={{ background: "var(--tn-surface-subtle, #f8fafc)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "12px", padding: "16px" }}><small>{label}</small><h3 style={{ margin: "6px 0 0" }}>{value ?? "—"}</h3></div>)}
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: "14px" }}>
-            <div style={{ background: "#f8fafc", borderRadius: "12px", padding: "16px" }}><strong>Matched Required Skills</strong><p>{(matchResult.traditionalMatch?.requiredSkills?.matched || []).join(", ") || "None"}</p></div>
-            <div style={{ background: "#f8fafc", borderRadius: "12px", padding: "16px" }}><strong>Missing Required Skills</strong><p>{(matchResult.traditionalMatch?.requiredSkills?.missing || []).join(", ") || "None"}</p></div>
-            <div style={{ background: "#f8fafc", borderRadius: "12px", padding: "16px" }}><strong>AI Matched Words</strong><p>{(matchResult.aiMatch?.matched_words || []).join(", ") || "None"}</p></div>
+            <div style={{ background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "12px", padding: "16px" }}><strong>Matched Required Skills</strong><p>{(matchResult.traditionalMatch?.requiredSkills?.matched || []).join(", ") || "None"}</p></div>
+            <div style={{ background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "12px", padding: "16px" }}><strong>Missing Required Skills</strong><p>{(matchResult.traditionalMatch?.requiredSkills?.missing || []).join(", ") || "None"}</p></div>
+            <div style={{ background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "12px", padding: "16px" }}><strong>AI Matched Words</strong><p>{(matchResult.aiMatch?.matched_words || []).join(", ") || "None"}</p></div>
           </div>
-          {matchResult.analysis && <div style={{ background: "#f8fafc", borderRadius: "12px", padding: "16px" }}><strong>AI Analysis</strong><div style={{ marginTop: "14px" }}>{renderAiAnalysis(matchResult.analysis)}</div></div>}
-          <div style={{ background: "#f8fafc", borderRadius: "12px", padding: "16px" }}><strong>RAG Evidence</strong>{Array.isArray(matchResult.ragEvidence) && matchResult.ragEvidence.length ? matchResult.ragEvidence.map((item,index) => <div key={index} style={{ marginTop: "10px", padding: "10px", background: "#fff", borderRadius: "8px" }}>{typeof item === "string" ? item : item?.text || JSON.stringify(item)}</div>) : <p>No RAG evidence returned.</p>}</div>
+          {matchResult.analysis && <div style={{ background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "12px", padding: "16px" }}><strong>AI Analysis</strong><div style={{ marginTop: "14px" }}>{renderAiAnalysis(matchResult.analysis)}</div></div>}
+          <div style={{ background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "12px", padding: "16px" }}><strong>RAG Evidence</strong>{Array.isArray(matchResult.ragEvidence) && matchResult.ragEvidence.length ? matchResult.ragEvidence.map((item,index) => <div key={index} style={{ marginTop: "10px", padding: "10px", background: "var(--tn-surface, #fff)", borderRadius: "8px" }}>{typeof item === "string" ? item : item?.text || JSON.stringify(item)}</div>) : <p>No RAG evidence returned.</p>}</div>
         </div>}
       </div>
     ));
   }
 
   if (isLoggedIn && user?.role === "hr" && activeSection === "Rankings") {
-    return hrShell("Candidate Rankings", "Rank applicants by the persisted hybrid match score.", (
+    const rankedJob = hrJobs.find(j => String(j._id) === String(rankingJobId)) || rankingData?.job;
+    return hrShell("Candidate Rankings", "Review the analyzed applications, schedule interviews and record final decisions.", (
       <div>
-        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}><select value={rankingJobId} onChange={(e) => setRankingJobId(e.target.value)} style={{ ...jobInputStyle, maxWidth: "360px" }}><option value="">Select a job</option>{hrJobs.map((job) => <option key={job._id} value={job._id}>{job.title}</option>)}</select><button className="primary-button" onClick={() => loadRanking()} disabled={rankingLoading}>{rankingLoading ? "Loading..." : "Load Ranking"}</button></div>
-        {rankingError && <p style={{ color: "#b91c1c" }}>⚠ {rankingError}</p>}
-        {rankingData && <div style={{ marginTop: "20px", overflowX: "auto" }}><p><strong>{rankingData.job?.title}</strong> · {rankingData.totalApplicants} applicants</p><table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}><thead><tr>{["Rank","Candidate","Status","Final","Traditional","AI","Required","Preferred","Experience","Education","Match Status","Actions"].map((h)=><th key={h} style={{ textAlign:"left", padding:"10px", borderBottom:"1px solid #e5e7eb" }}>{h}</th>)}</tr></thead><tbody>{(rankingData.rankedCandidates || []).map((row)=>{
+        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}><select value={rankingJobId} onChange={(e) => { rankingRequest.current++; setRankingJobId(e.target.value); setRankingData(null); setRankingError(""); if (e.target.value) loadRanking(e.target.value); }} style={{ ...jobInputStyle, maxWidth: "360px" }}><option value="">Select a job</option>{hrJobs.map((job) => <option key={job._id} value={job._id}>{job.title}</option>)}</select><button className="primary-button" onClick={() => loadRanking()} disabled={rankingLoading || !rankingJobId}>{rankingLoading ? "Loading..." : "Refresh ranking"}</button></div>
+        <WorkflowProgress job={rankedJob} workflow={rankingData?.workflow || rankedJob?.workflow}/>
+        {rankingError && <p style={{ color: "var(--tn-danger-fg, #b91c1c)" }}>⚠ {rankingError}</p>}
+        {rankingData && <div style={{ marginTop: "20px", overflowX: "auto" }}><p><strong>{rankingData.job?.title}</strong> · {rankingData.totalApplicants} applicants</p><table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}><thead><tr>{["Rank","Candidate","Status","Final","Traditional","AI","Required","Preferred","Experience","Education","Match Status","Actions"].map((h)=><th key={h} style={{ textAlign:"left", padding:"10px", borderBottom:"1px solid var(--tn-border, #e5e7eb)" }}>{h}</th>)}</tr></thead><tbody>{(rankingData.rankedCandidates || []).map((row)=>{
           const rowApplicationId = row.application?.id;
           const isAnalysisOpen = analysisApplicationId === rowApplicationId;
           const rowAnalysis = isAnalysisOpen ? analysisData : null;
 
           return <Fragment key={rowApplicationId}>
             <tr>
-              <td style={{padding:"10px"}}>#{row.rank}</td>
-              <td style={{padding:"10px"}}>{row.candidate?.name}<br/><small>{row.candidate?.email}</small></td>
+              <td style={{padding:"10px"}}>{row.rank == null ? "—" : "#" + row.rank}</td>
+              <td style={{padding:"10px"}}>{row.candidate?.name}<br/><small>{row.candidate?.email}</small>{row.resume && <div style={{marginTop:7,fontSize:11,overflowWrap:"anywhere"}}>{resumeName(row.resume)}{originalAvailable(row.resume)&&<button className="secondary-button" type="button" onClick={()=>downloadSavedResume(row.resume,rowApplicationId)} style={{display:"block",marginTop:5}}>Download resume</button>}</div>}</td>
               <td style={{padding:"10px"}}>{row.application?.status}</td>
-              <td style={{padding:"10px",fontWeight:800}}>{row.match?.finalScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.traditionalScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.aiScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.requiredSkillsScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.preferredSkillsScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.experienceScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.educationScore ?? 0}</td>
-              <td style={{padding:"10px"}}>{row.match?.matchStatus || "not evaluated"}</td>
+              <td style={{padding:"10px",fontWeight:800}}>{row.match?.finalScore ?? "—"}</td>
+              <td style={{padding:"10px"}}>{row.match?.traditionalScore ?? "—"}</td>
+              <td style={{padding:"10px"}}>{row.match?.aiScore ?? "—"}</td>
+              <td style={{padding:"10px"}}>{row.match?.requiredSkillsScore ?? "—"}</td>
+              <td style={{padding:"10px"}}>{row.match?.preferredSkillsScore ?? "—"}</td>
+              <td style={{padding:"10px"}}>{row.match?.experienceScore ?? "—"}</td>
+              <td style={{padding:"10px"}}>{row.match?.educationScore ?? "—"}</td>
+              <td style={{padding:"10px"}}><AnalysisStatus status={row.application?.analysisStatus}/></td>
               <td style={{padding:"10px"}}>
                 <button
                   className="secondary-button"
-                  style={{ color: "#ffffff", background: "#4f46e5", borderColor: "#4f46e5", fontWeight: "600" }}
+                  style={{ color: "var(--tn-on-solid, #ffffff)", background: "var(--tn-action-solid, #4f46e5)", borderColor: "var(--tn-action-solid, #4f46e5)", fontWeight: "600" }}
                   onClick={() => {
                     if (isAnalysisOpen) {
                       setAnalysisApplicationId("");
@@ -3478,20 +3238,21 @@ useEffect(() => {
                 >
                   {isAnalysisOpen ? "Hide Analysis" : "Analysis"}
                 </button>
+                <DecisionControl application={row.application} job={rankedJob} workflow={rankingData.workflow} busy={statusUpdatingId === rowApplicationId} onSave={handleApplicationStatusChange}/>
               </td>
             </tr>
             {isAnalysisOpen && (
               <tr>
                 <td colSpan={12} style={{ padding: "0 10px 16px" }}>
-                  <div style={{ marginTop: "8px", padding: "18px", background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: "12px" }}>
-                    {analysisLoading && <p style={{ color: "#64748b", margin: 0 }}>Loading analysis...</p>}
-                    {analysisError && <p style={{ color: "#b91c1c", margin: 0 }}>⚠ {analysisError}</p>}
+                  <div style={{ marginTop: "8px", padding: "18px", background: "var(--tn-surface-subtle, #f8fafc)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "12px" }}>
+                    {analysisLoading && <p style={{ color: "var(--tn-muted, #64748b)", margin: 0 }}>Loading analysis...</p>}
+                    {analysisError && <p style={{ color: "var(--tn-danger-fg, #b91c1c)", margin: 0 }}>⚠ {analysisError}</p>}
                     {rowAnalysis && (
                       <div>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", marginBottom: "14px" }}>
                           <div>
                             <strong style={{ fontSize: "16px" }}>Candidate Analysis</strong>
-                            <p style={{ margin: "5px 0 0", color: "#64748b" }}>
+                            <p style={{ margin: "5px 0 0", color: "var(--tn-muted, #64748b)" }}>
                               {rowAnalysis.candidate?.name || row.candidate?.name || "Candidate"} · {rowAnalysis.job?.title || rankingData.job?.title || "Job"}
                             </p>
                           </div>
@@ -3501,24 +3262,24 @@ useEffect(() => {
                         </div>
 
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: "10px" }}>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "12px" }}><strong>Traditional</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.traditionalScore ?? "—"}</p></div>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "12px" }}><strong>AI</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.aiScore ?? "—"}</p></div>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "12px" }}><strong>Semantic</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.semanticScore ?? "—"}</p></div>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "12px" }}><strong>Keyword</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.keywordScore ?? "—"}</p></div>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "12px" }}><strong>Traditional</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.traditionalScore ?? "—"}</p></div>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "12px" }}><strong>AI</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.aiScore ?? "—"}</p></div>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "12px" }}><strong>Semantic</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.semanticScore ?? "—"}</p></div>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "12px" }}><strong>Keyword</strong><p style={{ margin: "6px 0 0" }}>{rowAnalysis.match?.keywordScore ?? "—"}</p></div>
                         </div>
 
                         <div style={{ marginTop: "14px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: "12px" }}>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "14px" }}>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "14px" }}>
                             <strong>Matched Skills</strong>
-                            <p style={{ margin: "8px 0 0", color: "#475569" }}>{(rowAnalysis.match?.matchedRequiredSkills || []).join(", ") || "None"}</p>
+                            <p style={{ margin: "8px 0 0", color: "var(--tn-text-secondary, #475569)" }}>{(rowAnalysis.match?.matchedRequiredSkills || []).join(", ") || "None"}</p>
                           </div>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "14px" }}>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "14px" }}>
                             <strong>Missing Skills</strong>
-                            <p style={{ margin: "8px 0 0", color: "#475569" }}>{(rowAnalysis.match?.missingRequiredSkills || []).join(", ") || "None"}</p>
+                            <p style={{ margin: "8px 0 0", color: "var(--tn-text-secondary, #475569)" }}>{(rowAnalysis.match?.missingRequiredSkills || []).join(", ") || "None"}</p>
                           </div>
-                          <div style={{ background: "#ffffff", borderRadius: "10px", padding: "14px" }}>
+                          <div style={{ background: "var(--tn-surface, #ffffff)", borderRadius: "10px", padding: "14px" }}>
                             <strong>AI Matched Words</strong>
-                            <p style={{ margin: "8px 0 0", color: "#475569" }}>{(rowAnalysis.match?.aiMatchedWords || []).join(", ") || "None"}</p>
+                            <p style={{ margin: "8px 0 0", color: "var(--tn-text-secondary, #475569)" }}>{(rowAnalysis.match?.aiMatchedWords || []).join(", ") || "None"}</p>
                           </div>
                         </div>
                       </div>
@@ -3555,17 +3316,18 @@ useEffect(() => {
       (
       <div>
         {hrApplicationsLoading && <p>Loading applications...</p>}
-        {hrApplicationsError && <p style={{ color: "#b91c1c" }}>⚠ {hrApplicationsError}</p>}
-        {!hrApplicationsLoading && candidatesForCurrentView.length === 0 && <div style={{ padding: "24px", background: "#f8fafc", borderRadius: "12px" }}>No applications found{filteredJobTitle ? ` for ${filteredJobTitle}.` : " for your company."}</div>}
+        {hrApplicationsError && <p style={{ color: "var(--tn-danger-fg, #b91c1c)" }}>⚠ {hrApplicationsError}</p>}
+        {!hrApplicationsLoading && candidatesForCurrentView.length === 0 && <div style={{ padding: "24px", background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "12px" }}>No applications found{filteredJobTitle ? ` for ${filteredJobTitle}.` : " for your company."}</div>}
         <div style={{ display: "grid", gap: "14px" }}>{candidatesForCurrentView.map((application) => {
           const candidateName = application.candidateName || application.candidate?.name || application.resume?.candidateName || "Candidate";
           const applicationId = application._id;
-          return <article key={applicationId} style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: "14px", padding: "18px" }}>
-            <div style={{ display:"flex", justifyContent:"space-between", gap:"14px", flexWrap:"wrap" }}><div><h3 style={{margin:0}}>{candidateName}</h3><p style={{margin:"5px 0",color:"#64748b"}}>{application.candidate?.email || application.email || ""} · {application.job?.title || "Job"}</p></div><select value={application.status || "Applied"} disabled={statusUpdatingId===applicationId} onChange={(e)=>handleApplicationStatusChange(applicationId,e.target.value)} style={{...jobInputStyle,width:"160px"}}><option>Applied</option><option>Shortlisted</option><option>Rejected</option><option>Selected</option></select></div>
-            <div style={{ marginTop:"12px", display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:"10px", fontSize:"13px", color:"#475569" }}><div><strong>Resume:</strong> {application.resume?.status || "Not processed"}</div><div><strong>Experience:</strong> {application.resume?.experience ?? 0} years</div><div><strong>Skills:</strong> {(application.resume?.skills || []).slice(0,5).join(", ") || "—"}</div></div>
-            <div style={{ marginTop:"14px", display:"flex", gap:"8px", flexWrap:"wrap" }}><button className="secondary-button" style={{ color: "#344054", background: "#ffffff", borderColor: "#d0d5dd", fontWeight: "600" }} onClick={()=>{setAnalysisApplicationId(applicationId);loadCandidateAnalysis(applicationId);}}>View Analysis</button><button className="secondary-button" style={{ color: "#ffffff", background: "#4f46e5", borderColor: "#4f46e5", fontWeight: "600" }} onClick={()=>{setMatchingJobId(application.job?._id || application.job);setMatchingApplicationId(applicationId);setActiveSection("AI Matching");}}>Match with AI</button></div>
-            {analysisApplicationId===applicationId && analysisData && <div style={{ marginTop:"14px", padding:"16px", background:"#f8fafc", borderRadius:"12px" }}><strong>Candidate Analysis</strong><p>Final Score: <b>{analysisData.match?.finalScore ?? "—"}</b></p><p>Traditional: {analysisData.match?.traditionalScore ?? "—"} · AI: {analysisData.match?.aiScore ?? "—"} · Semantic: {analysisData.match?.semanticScore ?? "—"} · Keyword: {analysisData.match?.keywordScore ?? "—"}</p><p><strong>Matched:</strong> {(analysisData.match?.matchedRequiredSkills || []).join(", ") || "None"}</p><p><strong>Missing:</strong> {(analysisData.match?.missingRequiredSkills || []).join(", ") || "None"}</p><p><strong>AI words:</strong> {(analysisData.match?.aiMatchedWords || []).join(", ") || "None"}</p></div>}
-            {analysisApplicationId===applicationId && analysisLoading && <p style={{color:"#64748b"}}>Loading analysis...</p>}
+          return <article key={applicationId} style={{ background: "var(--tn-surface, #fff)", border: "1px solid var(--tn-border, #e5e7eb)", borderRadius: "14px", padding: "18px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", gap:"14px", flexWrap:"wrap" }}><div><h3 style={{margin:0}}>{candidateName}</h3><p style={{margin:"5px 0",color:"var(--tn-muted, #64748b)"}}>{application.candidate?.email || application.email || ""} · {application.job?.title || "Job"}</p></div><DecisionControl application={application} job={hrJobs.find(j => String(j._id) === String(application.job?._id || application.job)) || application.job} busy={statusUpdatingId === applicationId} onSave={handleApplicationStatusChange}/></div>
+            <div style={{ marginTop:"12px", display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:"10px", fontSize:"13px", color:"var(--tn-text-secondary, #475569)" }}><div><strong>Resume:</strong> {resumeName(application.resume)}</div><div><strong>Experience:</strong> {application.resume?.experience ?? 0} years</div><div><strong>Skills:</strong> {(application.resume?.skills || []).slice(0,5).join(", ") || "—"}</div></div>
+            <div style={{ marginTop:"14px", display:"flex", gap:"8px", flexWrap:"wrap" }}><button className="secondary-button" style={{ color: "var(--tn-text-secondary, #344054)", background: "var(--tn-surface, #ffffff)", borderColor: "var(--tn-border-strong, #d0d5dd)", fontWeight: "600" }} onClick={()=>{setAnalysisApplicationId(applicationId);loadCandidateAnalysis(applicationId);}}>View Analysis</button><button className="secondary-button" style={{ color: "var(--tn-on-solid, #ffffff)", background: "var(--tn-action-solid, #4f46e5)", borderColor: "var(--tn-action-solid, #4f46e5)", fontWeight: "600" }} disabled={(application.status || "Applied") !== "Applied"} title={(application.status || "Applied") !== "Applied" ? "Application already reviewed; use View Analysis" : "Open AI matching"} onClick={()=>{setMatchingJobId(application.job?._id || application.job);setMatchingApplicationId(applicationId);setActiveSection("AI Matching");}}>Match with AI</button></div>
+            <SubmittedResume resume={application.resume} onDownload={()=>downloadSavedResume(application.resume,applicationId)}/>
+            {analysisApplicationId===applicationId && analysisData && <div style={{ marginTop:"14px", padding:"16px", background:"var(--tn-surface-subtle, #f8fafc)", borderRadius:"12px" }}><strong>Candidate Analysis</strong><p>Final Score: <b>{analysisData.match?.finalScore ?? "—"}</b></p><p>Traditional: {analysisData.match?.traditionalScore ?? "—"} · AI: {analysisData.match?.aiScore ?? "—"} · Semantic: {analysisData.match?.semanticScore ?? "—"} · Keyword: {analysisData.match?.keywordScore ?? "—"}</p><p><strong>Matched:</strong> {(analysisData.match?.matchedRequiredSkills || []).join(", ") || "None"}</p><p><strong>Missing:</strong> {(analysisData.match?.missingRequiredSkills || []).join(", ") || "None"}</p><p><strong>AI words:</strong> {(analysisData.match?.aiMatchedWords || []).join(", ") || "None"}</p></div>}
+            {analysisApplicationId===applicationId && analysisLoading && <p style={{color:"var(--tn-muted, #64748b)"}}>Loading analysis...</p>}
           </article>;
         })}</div>
       </div>
@@ -3574,13 +3336,14 @@ useEffect(() => {
 
   if (isLoggedIn && user?.role === "hr" && activeSection === "Settings") {
     return hrShell("Settings", "Review the authenticated HR account used by this workspace.", (
-      <div style={{ background: "#f8fafc", borderRadius: "14px", padding: "20px" }}>
+      <div className="tn-settings-stack"><AppearanceSettings />
+      <div style={{ background: "var(--tn-surface-subtle, #f8fafc)", borderRadius: "14px", padding: "20px" }}>
         <p><strong>Name:</strong> {user?.name || "—"}</p>
         <p><strong>Email:</strong> {user?.email || "—"}</p>
         <p><strong>Role:</strong> {user?.role || "—"}</p>
         <p><strong>Company:</strong> {user?.company || "—"}</p>
-        <p style={{ color: "#64748b" }}>Authentication and company ownership are controlled by the backend JWT; this page does not allow changing protected identity fields.</p>
-      </div>
+        <p style={{ color: "var(--tn-muted, #64748b)" }}>Authentication and company ownership are controlled by the backend JWT; this page does not allow changing protected identity fields.</p>
+      </div></div>
     ));
   }
 
@@ -3606,7 +3369,7 @@ useEffect(() => {
             </div>
 
             <div>
-              <h2>TalentLens</h2>
+              <h2>TalentNova</h2>
               <span>AI Recruitment</span>
             </div>
 
@@ -3713,7 +3476,7 @@ useEffect(() => {
 
             </div>
 
-            <div className="top-actions">
+            <div className="top-actions"><ThemeToggle />
 
               <div className="profile">
 
@@ -3786,8 +3549,8 @@ useEffect(() => {
                 }
                 style={{
                   marginTop: "20px",
-                  background: "#ffffff",
-                  border: "1px solid #e5e7eb",
+                  background: "var(--tn-surface, #ffffff)",
+                  border: "1px solid var(--tn-border, #e5e7eb)",
                   borderRadius: "16px",
                   padding: "24px",
                   boxShadow: "0 5px 16px rgba(15, 23, 42, 0.05)"
@@ -3805,7 +3568,7 @@ useEffect(() => {
                   <div>
                     <span
                       style={{
-                        color: "#6941c6",
+                        color: "var(--tn-violet-fg, #6941c6)",
                         fontSize: "10px",
                         fontWeight: "800",
                         letterSpacing: "1px"
@@ -3816,7 +3579,7 @@ useEffect(() => {
                     <h3
                       style={{
                         margin: "6px 0 0",
-                        color: "#101828"
+                        color: "var(--tn-fg, #101828)"
                       }}
                     >
                       {editingJobId
@@ -3826,7 +3589,7 @@ useEffect(() => {
                     <p
                       style={{
                         margin: "6px 0 0",
-                        color: "#667085",
+                        color: "var(--tn-muted, #667085)",
                         fontSize: "12px"
                       }}
                     >
@@ -3839,9 +3602,9 @@ useEffect(() => {
                     type="button"
                     onClick={resetJobForm}
                     style={{
-                      border: "1px solid #e4e7ec",
-                      background: "#ffffff",
-                      color: "#475467",
+                      border: "1px solid var(--tn-border, #e4e7ec)",
+                      background: "var(--tn-surface, #ffffff)",
+                      color: "var(--tn-text-secondary, #475467)",
                       borderRadius: "8px",
                       padding: "8px 12px",
                       cursor: "pointer"
@@ -3855,9 +3618,9 @@ useEffect(() => {
                   <div
                     style={{
                       marginBottom: "18px",
-                      background: "#fef2f2",
-                      border: "1px solid #fecaca",
-                      color: "#b91c1c",
+                      background: "var(--tn-danger-bg, #fef2f2)",
+                      border: "1px solid var(--tn-danger-line, #fecaca)",
+                      color: "var(--tn-danger-fg, #b91c1c)",
                       borderRadius: "10px",
                       padding: "12px 14px",
                       fontSize: "13px",
@@ -3994,7 +3757,7 @@ useEffect(() => {
 
                   <label style={{ display: "grid", gap: "7px" }}>
                     <span style={{ fontWeight: "700", fontSize: "12px" }}>
-                      Application Deadline *
+                      Application Deadline (11:59 PM IST) *
                     </span>
                     <input
                       type="date"
@@ -4012,6 +3775,7 @@ useEffect(() => {
                     </span>
                     <select
                       name="jobStatus"
+                      disabled={Boolean(editingJobId)}
                       value={jobForm.jobStatus}
                       onChange={handleJobFormChange}
                       required
@@ -4019,7 +3783,7 @@ useEffect(() => {
                     >
                       <option value="Draft">Draft</option>
                       <option value="Open">Open</option>
-                      <option value="Closed">Closed</option>
+                      {editingJobId && jobForm.jobStatus === "Paused" && <option value="Paused">Paused</option>}
                     </select>
                   </label>
                 </div>
@@ -4067,13 +3831,13 @@ useEffect(() => {
                   style={{
                     marginTop: "22px",
                     paddingTop: "18px",
-                    borderTop: "1px solid #eaecf0"
+                    borderTop: "1px solid var(--tn-border, #eaecf0)"
                   }}
                 >
                   <h4
                     style={{
                       margin: "0 0 5px",
-                      color: "#344054",
+                      color: "var(--tn-text-secondary, #344054)",
                       fontSize: "14px"
                     }}
                   >
@@ -4082,7 +3846,7 @@ useEffect(() => {
                   <p
                     style={{
                       margin: "0 0 15px",
-                      color: "#667085",
+                      color: "var(--tn-muted, #667085)",
                       fontSize: "11px"
                     }}
                   >
@@ -4169,9 +3933,9 @@ useEffect(() => {
                     onClick={resetJobForm}
                     className="secondary-button"
                     style={{
-                      color: "#344054",
-                      background: "#ffffff",
-                      borderColor: "#d0d5dd"
+                      color: "var(--tn-text-secondary, #344054)",
+                      background: "var(--tn-surface, #ffffff)",
+                      borderColor: "var(--tn-border-strong, #d0d5dd)"
                     }}
                   >
                     Cancel
@@ -4199,11 +3963,11 @@ useEffect(() => {
               {hrJobsLoading && (
                 <div
                   style={{
-                    background: "#ffffff",
-                    border: "1px solid #e5e7eb",
+                    background: "var(--tn-surface, #ffffff)",
+                    border: "1px solid var(--tn-border, #e5e7eb)",
                     borderRadius: "16px",
                     padding: "28px",
-                    color: "#64748b"
+                    color: "var(--tn-muted, #64748b)"
                   }}
                 >
                   Loading jobs...
@@ -4213,9 +3977,9 @@ useEffect(() => {
               {hrJobsError && (
                 <div
                   style={{
-                    background: "#fef2f2",
-                    border: "1px solid #fecaca",
-                    color: "#b91c1c",
+                    background: "var(--tn-danger-bg, #fef2f2)",
+                    border: "1px solid var(--tn-danger-line, #fecaca)",
+                    color: "var(--tn-danger-fg, #b91c1c)",
                     borderRadius: "12px",
                     padding: "14px 16px",
                     fontWeight: "600"
@@ -4230,11 +3994,11 @@ useEffect(() => {
                 hrJobs.length === 0 && (
                   <div
                     style={{
-                      background: "#ffffff",
-                      border: "1px solid #e5e7eb",
+                      background: "var(--tn-surface, #ffffff)",
+                      border: "1px solid var(--tn-border, #e5e7eb)",
                       borderRadius: "16px",
                       padding: "28px",
-                      color: "#64748b"
+                      color: "var(--tn-muted, #64748b)"
                     }}
                   >
                     No jobs found for your company.
@@ -4257,8 +4021,8 @@ useEffect(() => {
                         className="tl-hr-job-card"
                         key={job._id}
                         style={{
-                          background: "#ffffff",
-                          border: "1px solid #e5e7eb",
+                          background: "var(--tn-surface, #ffffff)",
+                          border: "1px solid var(--tn-border, #e5e7eb)",
                           borderRadius: "16px",
                           padding: "22px",
                           boxShadow:
@@ -4290,7 +4054,7 @@ useEffect(() => {
                               style={{
                                 margin:
                                   "6px 0 0",
-                                color: "#2563eb",
+                                color: "var(--tn-link, #2563eb)",
                                 fontWeight: "700"
                               }}
                             >
@@ -4309,19 +4073,19 @@ useEffect(() => {
                               background:
                                 job.jobStatus ===
                                 "Open"
-                                  ? "#ecfdf5"
+                                  ? "var(--tn-success-bg, #ecfdf5)"
                                   : job.jobStatus ===
                                     "Closed"
-                                    ? "#fef2f2"
-                                    : "#f3f4f6",
+                                    ? "var(--tn-danger-bg, #fef2f2)"
+                                    : "var(--tn-surface-raised, #f3f4f6)",
                               color:
                                 job.jobStatus ===
                                 "Open"
-                                  ? "#047857"
+                                  ? "var(--tn-success-fg, #047857)"
                                   : job.jobStatus ===
                                     "Closed"
-                                    ? "#b91c1c"
-                                    : "#475569",
+                                    ? "var(--tn-danger-fg, #b91c1c)"
+                                    : "var(--tn-text-secondary, #475569)",
                               fontSize: "12px",
                               fontWeight: "700"
                             }}
@@ -4335,7 +4099,7 @@ useEffect(() => {
                         <p
                           style={{
                             margin: "16px 0",
-                            color: "#475569",
+                            color: "var(--tn-text-secondary, #475569)",
                             lineHeight: 1.6
                           }}
                         >
@@ -4347,7 +4111,7 @@ useEffect(() => {
                           style={{
                             display: "grid",
                             gap: "8px",
-                            color: "#64748b",
+                            color: "var(--tn-muted, #64748b)",
                             fontSize: "13px"
                           }}
                         >
@@ -4397,29 +4161,19 @@ useEffect(() => {
                             marginTop: "18px"
                           }}
                         >
-                          <select
-                            value={job.jobStatus || "Draft"}
-                            disabled={statusUpdatingId === job._id}
-                            onChange={(event) =>
-                              handleJobStatusChange(job._id, event.target.value)
-                            }
-                            style={{ ...jobInputStyle, width: "150px", padding: "9px 10px" }}
-                          >
-                            <option value="Draft">Draft</option>
-                            <option value="Open">Open</option>
-                            <option value="Closed">Closed</option>
-                          </select>
+                          <JobWorkflowCard job={job} busy={statusUpdatingId === job._id} onStatus={handleJobStatusChange} onRetry={id => handleWorkflowAction(id, "retry")} onComplete={id => handleWorkflowAction(id, "complete")} onRankings={openRankings}/>
 
                           <div style={{ display: "flex", gap: "8px" }}>
                             <button
                               type="button"
                               className="secondary-button"
                               onClick={() => handleEditJob(job)}
+                              disabled={job.jobStatus === "Closed"}
                               style={{
                                 padding: "9px 14px",
-                                color: "#344054",
-                                background: "#ffffff",
-                                borderColor: "#d0d5dd"
+                                color: "var(--tn-text-secondary, #344054)",
+                                background: "var(--tn-surface, #ffffff)",
+                                borderColor: "var(--tn-border-strong, #d0d5dd)"
                               }}
                             >
                               Edit Job
@@ -4427,13 +4181,13 @@ useEffect(() => {
                             <button
                               type="button"
                               onClick={() => handleDeleteJob(job)}
-                              disabled={deletingJobId === job._id}
+                              disabled={deletingJobId === job._id || job.jobStatus === "Open" || (job.workflow?.total || 0) > 0}
                               style={{
                                 padding: "9px 14px",
-                                border: "1px solid #fecaca",
+                                border: "1px solid var(--tn-danger-line, #fecaca)",
                                 borderRadius: "8px",
-                                background: "#fff7f7",
-                                color: "#b91c1c",
+                                background: "var(--tn-danger-bg, #fff7f7)",
+                                color: "var(--tn-danger-fg, #b91c1c)",
                                 cursor: "pointer",
                                 fontWeight: "700"
                               }}
@@ -4478,7 +4232,7 @@ useEffect(() => {
           </div>
 
           <div>
-            <h2>TalentLens</h2>
+            <h2>TalentNova</h2>
             <span>AI Recruitment</span>
           </div>
 
@@ -4607,7 +4361,7 @@ useEffect(() => {
 
           </div>
 
-          <div className="top-actions">
+          <div className="top-actions"><ThemeToggle />
 
             <button className="icon-button">
               
@@ -4657,9 +4411,9 @@ useEffect(() => {
               margin: "0 0 18px",
               padding: "13px 18px",
               borderRadius: "10px",
-              background: "#ecfdf5",
-              color: "#047857",
-              border: "1px solid #a7f3d0",
+              background: "var(--tn-success-bg, #ecfdf5)",
+              color: "var(--tn-success-fg, #047857)",
+              border: "1px solid var(--tn-success-line, #a7f3d0)",
               fontWeight: "600"
             }}
           >
@@ -4675,9 +4429,9 @@ useEffect(() => {
               margin: "0 0 18px",
               padding: "13px 18px",
               borderRadius: "10px",
-              background: "#fef2f2",
-              color: "#b91c1c",
-              border: "1px solid #fecaca",
+              background: "var(--tn-danger-bg, #fef2f2)",
+              color: "var(--tn-danger-fg, #b91c1c)",
+              border: "1px solid var(--tn-danger-line, #fecaca)",
               fontWeight: "600"
             }}
           >
@@ -4788,8 +4542,8 @@ useEffect(() => {
                 style={{
                   padding: "7px 12px",
                   borderRadius: "20px",
-                  background: "#dcfce7",
-                  color: "#15803d",
+                  background: "var(--tn-success-bg, #dcfce7)",
+                  color: "var(--tn-success-fg, #15803d)",
                   fontWeight: "700",
                   fontSize: "12px"
                 }}
@@ -5053,7 +4807,7 @@ useEffect(() => {
           </div>
 
           {(hrJobsError || hrApplicationsError) && (
-            <p style={{ color: "#b91c1c", margin: "0 0 14px" }}>
+            <p style={{ color: "var(--tn-danger-fg, #b91c1c)", margin: "0 0 14px" }}>
               {hrJobsError || hrApplicationsError}
             </p>
           )}
@@ -5064,17 +4818,17 @@ useEffect(() => {
             gap: "18px"
           }}>
             <div style={{
-              background: "#fff",
-              border: "1px solid #e5e7eb",
+              background: "var(--tn-surface, #fff)",
+              border: "1px solid var(--tn-border, #e5e7eb)",
               borderRadius: "16px",
               padding: "20px",
               minWidth: 0
             }}>
               <h3 style={{ margin: "0 0 14px", fontSize: "17px" }}>Recent Job Postings</h3>
               {hrJobsLoading ? (
-                <p style={{ color: "#64748b" }}>Loading jobs from your account…</p>
+                <p style={{ color: "var(--tn-muted, #64748b)" }}>Loading jobs from your account…</p>
               ) : hrJobs.length === 0 ? (
-                <p style={{ color: "#64748b", lineHeight: 1.6 }}>
+                <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6 }}>
                   No job postings found yet. Use Create Job to publish your first role.
                 </p>
               ) : (
@@ -5085,12 +4839,12 @@ useEffect(() => {
                     .map((job) => (
                       <div key={job?._id || job?.id || job?.title} style={{
                         paddingBottom: "11px",
-                        borderBottom: "1px solid #eef2f7"
+                        borderBottom: "1px solid var(--tn-border, #eef2f7)"
                       }}>
-                        <strong style={{ display: "block", color: "#111827" }}>
+                        <strong style={{ display: "block", color: "var(--tn-fg, #111827)" }}>
                           {job?.title || "Untitled position"}
                         </strong>
-                        <span style={{ color: "#64748b", fontSize: "13px" }}>
+                        <span style={{ color: "var(--tn-muted, #64748b)", fontSize: "13px" }}>
                           {job?.location || "Location not specified"} · {job?.jobStatus || job?.status || "Draft"}
                         </span>
                       </div>
@@ -5103,17 +4857,17 @@ useEffect(() => {
             </div>
 
             <div style={{
-              background: "#fff",
-              border: "1px solid #e5e7eb",
+              background: "var(--tn-surface, #fff)",
+              border: "1px solid var(--tn-border, #e5e7eb)",
               borderRadius: "16px",
               padding: "20px",
               minWidth: 0
             }}>
               <h3 style={{ margin: "0 0 14px", fontSize: "17px" }}>Recent Applications</h3>
               {hrApplicationsLoading ? (
-                <p style={{ color: "#64748b" }}>Loading applications from your account…</p>
+                <p style={{ color: "var(--tn-muted, #64748b)" }}>Loading applications from your account…</p>
               ) : hrApplications.length === 0 ? (
-                <p style={{ color: "#64748b", lineHeight: 1.6 }}>
+                <p style={{ color: "var(--tn-muted, #64748b)", lineHeight: 1.6 }}>
                   No applications found yet. Applications will appear here when candidates apply to your jobs.
                 </p>
               ) : (
@@ -5135,10 +4889,10 @@ useEffect(() => {
                       return (
                         <div key={application?._id || application?.id} style={{
                           paddingBottom: "11px",
-                          borderBottom: "1px solid #eef2f7"
+                          borderBottom: "1px solid var(--tn-border, #eef2f7)"
                         }}>
-                          <strong style={{ display: "block", color: "#111827" }}>{candidateName}</strong>
-                          <span style={{ color: "#64748b", fontSize: "13px" }}>
+                          <strong style={{ display: "block", color: "var(--tn-fg, #111827)" }}>{candidateName}</strong>
+                          <span style={{ color: "var(--tn-muted, #64748b)", fontSize: "13px" }}>
                             {jobTitle} · {application?.status || "Applied"}
                           </span>
                         </div>
@@ -5503,9 +5257,11 @@ function App() {
   }
 
   return (
-    <GoogleOAuthProvider clientId={googleClientId || "missing-google-client-id"}>
-      <AppContent />
-    </GoogleOAuthProvider>
+    <ThemeProvider>
+      <GoogleOAuthProvider clientId={googleClientId || "missing-google-client-id"}>
+        <AppContent />
+      </GoogleOAuthProvider>
+    </ThemeProvider>
   );
 }
 

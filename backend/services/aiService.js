@@ -25,6 +25,7 @@ const postToAI = async (endpoint, body, serviceName) => {
         `${AI_SERVICE_URL}${endpoint}`,
         {
             method: "POST",
+            signal: AbortSignal.timeout(180_000),
 
             headers: {
                 "Content-Type": "application/json",
